@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# WakeSwarm's package for the FM-1: the host tests, then the build. The package is the run's artifact "wakeswarm-firmware".
+name: Firmware
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install Pillow fonttools
+      - name: JieLi toolchain (clang 4.0.1 for pi32v2)
+        run: sh tools/get_toolchain.sh
+      - name: Host tests
+        run: |
+          cc -O1 -g -fsanitize=undefined,address tests/ws_test.c -lm -o /tmp/ws_test && /tmp/ws_test
+          cc -O1 -g -fsanitize=undefined,address tests/ws_view_test.c -o /tmp/ws_view && /tmp/ws_view /tmp
+      - name: Build
+        run: ./build.sh
+      - name: Name the package
+        run: |
+          mkdir -p dist
+          V=$(sed -n 's/^#define WS_VERSION "\([^"]*\)".*/\1/p' firmware/src/ws_version.h)
+          cp build/felucca.fwsc "dist/wakeswarm-$V-${GITHUB_REF_NAME}-${GITHUB_SHA::7}.fwsc"
+          cp -r LICENSE LICENSING.md LICENSES dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wakeswarm-firmware
+          path: dist/

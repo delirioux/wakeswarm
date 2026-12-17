@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
+/* FELUCCA memory map.
+ * Code + constants execute in place from XIP (app.bin offset 0 = 0x02000120).
+ * 0x01C00000..0x01C06000 holds .ram_text (code that must run while the flash
+ * is busy: the flash driver), then .c1_text in it (the second core's waiting loop, bsp/chip/fm1_cpu1.h: an idle core 1 never
+ * fetches from the flash), and (Overfall FM) the drum and Overfall engines (.ram_text.ofs: eng_drum.c, drum_voice.c,
+ * sa_ofdrum.c, sa_ofsynth.c, the heaviest audio code, not fetched through the cache). (Overfall FM) 48 KiB, up to
+ * 0x01C0C000: RAM and POOL moved up by 16 KiB, RAM still 72 KiB, POOL 16 KiB less (its free part). The update loader's
+ * 0x01C0A800 is no matter: the bootloader runs it, never beside the app. (Overfall FM) 58 KiB since the effect buses and
+ * Siren Space came in (fx.c): RAM and POOL up by 10 KiB more, RAM still 72 KiB, POOL 10 KiB less (its free part).
+ * (Overfall FM) 66 KiB since the sequencer's every-block path came in (sa_layer.c SA_RAM): RAM 8 KiB less (64 KiB, its
+ * free part; POOL where it was).
+ * RAM  : .data/.bss (64 KiB): what the audio and key-scan interrupts touch, small variables
+ * POOL : big zero-initialised buffers (FX lines, canvases, the parts' engine memory, the main loop's work
+ *        buffers), section .pool. The same SRAM: the RAM / POOL boundary only splits the budget (1.5: 96 / 336
+ *        KiB -> 72 / 360 KiB); tools/build.py reads both lengths from here
+ * STACKS with 256-byte guard bands; NOINIT survives resets and UBOOT entry.
+ * 0x01C7FD50.. is reserved: boot_info, boot-state mailbox, vector table. */
+MEMORY
+{
+    XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
+    RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x10800
+    RAM    (rwx) : ORIGIN = 0x01C10800, LENGTH = 64K
+    POOL   (rw)  : ORIGIN = 0x01C20800, LENGTH = 0x53800
+    NOINIT (rw)  : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
+}
+SECTIONS
+{
+    .text : { KEEP(*(.text.crt0)) *(.text*) *(.rodata*) . = ALIGN(4); _etext = .; } > XIP
+    .ram_text : { _rt_start = .; _ofs_start = .; KEEP(*(.ram_text.ofs*)) . = ALIGN(4); _ofs_end = .;
+                  KEEP(*(.ram_text*)) . = ALIGN(4);
+                  _c1_start = .; KEEP(*(.c1_text*)) . = ALIGN(4); _c1_end = .; _rt_end = .; } > RAMTEXT AT > XIP
+    _rt_load = LOADADDR(.ram_text);
+    .data : { . = ALIGN(4); _data_start = .; *(.data*) *(.sdata*) . = ALIGN(4); _data_end = .; } > RAM AT > XIP
+    _data_load = LOADADDR(.data);
+    .bss (NOLOAD) : { _bss_start = .; *(.bss*) *(.sbss*) *(COMMON) . = ALIGN(4); _bss_end = .; } > RAM
+    .pool (NOLOAD) : { _pool_start = .; *(.pool*) . = ALIGN(4); _pool_end = .; } > POOL
+    .noinit (NOLOAD) : { *(.noinit*) } > NOINIT
+    _guard0 = 0x01C74000; _ustack_lo = 0x01C74100; _ustack_top = 0x01C7A000;
+    _guard1 = 0x01C7A000; _sstack_lo = 0x01C7A100; _sstack_top = 0x01C7C000;
+    /DISCARD/ : { *(.comment) *(.note*) }
+}
