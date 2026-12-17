@@ -1,28 +1,26 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* OVERFALL: Overfall's own synths on the FM-1 (github.com/delirioux/overfall, of_synth.h oan_render ofm_render and
- * of_engines.h pm_* nt_* wt_* me_*, GPL-3.0, the same author's), as a Felucca engine (engines.c includes this, the
- * last engine: ENGI_OVERFALL): ANALOG (two band-limited oscillators, a state-variable filter, two envelopes), FM (four
- * operators, four algorithms), PHYS (a plucked string, an electric and an amp guitar, a flute, struck bars and bells,
- * rain, drops, a waterfall, thunder, a scratch), WAVE (eight tables of eight frames, tools/gen_of_wavetables.py) and
- * REELTAPE (a tape per key). The sounds are Overfall's patches as they are (sa_ofsounds.inc, tools/gen_of_sounds.py);
- * EDIT 1 (P_E0) picks one, EDIT 2 (P_E1) is Overfall's BRIGHT (64: as made), what Overfall FM's CUTOFF moves.
+/* Overfall's synths on the FM-1 (github.com/delirioux/overfall, of_synth.h oan_render ofm_render and of_engines.h pm_* nt_*
+ * wt_* me_*, GPL-3.0, the same author's), as Overfall FM has them (its sa_ofsynth.c, commit 1bf99a1), without its tracks:
+ * ANALOG (two band-limited oscillators, a state-variable filter, two envelopes), FM (four operators, four algorithms),
+ * PHYS (a plucked string, an electric and an amp guitar, a flute, struck bars and bells, rain, drops, a waterfall, thunder,
+ * a scratch), WAVE (eight tables of eight frames, tools/gen_of_wavetables.py) and REELTAPE (a tape per key). The sounds are
+ * Overfall's patches as they are (of_sounds.inc, tools/gen_of_sounds.py). ws_core.c owns the voices: ofs_start, ofs_let_go,
+ * ofs_run (with v->freq set before each block).
  *
- * Floats on the FPU, per sample, as Overfall; its control rate (16 samples) inside Felucca's blocks. The maths (vd_*:
- * the sine, 2^x, the polyBLEP waves, the filter, the envelopes, the noise) are the VIBE FM SDK's (vibe_dsp, Apache-2.0,
- * Sven Trogus), so the sounds come out as they do in Overfall. Its own envelopes are the voice's amplitude (ownenv).
- * What the FM-1 cannot hold is smaller: five voices a part; a string's or a pipe's delay line 1024 int16 samples (down
- * to 43 Hz; Overfall's: 2048 floats), the cave's echo of DROPS 9 ms (Overfall's 37); the wavetables' top band (4
- * harmonics) is the 16 one; GRAIN (sources and samples) is a WAVE pad close to it (the generator). */
+ * Floats on the FPU, per sample; the control rate is 16 samples. The maths (vd_*: the sine, 2^x, the polyBLEP waves, the
+ * filter, the envelopes, the noise) are the VIBE FM SDK's (vibe_dsp, Apache-2.0, Sven Trogus).
+ * What the FM-1 cannot hold is smaller: a string's or a pipe's delay line 1024 int16 samples (down to 43 Hz; Overfall's: 2048
+ * floats), the cave's echo of DROPS 9 ms (Overfall's 37); the wavetables' top band (4 harmonics) is the 16 one. */
 
 #include "sa_ofwt.h"                              /* OFS_WT[8][8][2][256] (build/gen) */
 
 /* (Overfall FM) on the FM-1 the whole engine runs from internal RAM (.ram_text, copied there at boot), not from the
  * flash through the cache: its float voices are the heaviest code in the audio (M-VAVE's own DX7 voices, Melodee's
  * and Frodhes' engines run from RAM too). Its tables stay in the flash. RAM is out of a direct call's reach from the
- * flash (23 bits): the firmware calls in through the engine's table or OFS_FAR (engines.c), and the engine calls
+ * flash (23 bits): the firmware calls in through OFS_FAR (ws_core.c), and the engine calls
  * nothing in the flash (its own sqrt below). OFS_FN on each function: the section attribute, as the flash driver's
  * RAMFN (the JieLi clang ignores #pragma clang section, too old for it) */
-#ifndef OFS_FN                                     /* (engines.c defines it; the host tests here) */
+#ifndef OFS_FN                                     /* (the host tests: nothing) */
 #if defined(OFS_RAMCODE) && OFS_RAMCODE
 #define OFS_FN __attribute__((section(".ram_text.ofs")))
 #else
@@ -38,7 +36,6 @@ OFS_FN static inline __attribute__((always_inline)) int32_t ofs_clamp(int32_t v,
 
 #define OFS_SR 44100.0f
 #define OFS_SUB 16
-#define OFS_POLY 5
 #define OFS_PN 1024
 #define OFS_GAIN 56000.0f                         /* Overfall's one voice (about 0.42) as loud as Felucca's (VOICE_FS) */
 #ifndef OFS_TRIMS
@@ -232,18 +229,18 @@ typedef struct {
 #define OFS_OFE_ME(b0, b1, b2, f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18, f19) \
     {OFE_ME, .p.me = {(uint8_t)(b0), f0, f1, f2, f3, f4, f5, (uint8_t)(b1)}}
 static const ofs_patch OFS_PATCH[] = {
-#include "sa_ofsounds.inc"
+#include "of_sounds.inc"
 #define OFSX(n, r, v, gl, vb, w, rv, dl, ...) OFS(n, r, __VA_ARGS__)
-#include "sa_ofsounds_port.inc"   /* (Sardine's sounds as OVERFALL patches) */
+#include "of_sounds_port.inc"   /* (Sardine's sounds as Overfall's patches) */
 #undef OFSX
 };
 #undef OFS
 #define OFS_NPATCH ((int)(sizeof OFS_PATCH / sizeof OFS_PATCH[0]))
-/* each sound's level trim, half-dB steps (measured: tests/sa_ofsynth_test.c --trims), so the list plays at one loudness */
+/* each sound's level trim, half-dB steps (measured in Overfall FM), so the list plays at one loudness */
 static const int8_t OFS_TRIM[] = {
-#include "sa_oftrim.inc"
+#include "of_trim.inc"
 };
-_Static_assert(sizeof OFS_TRIM == OFS_NPATCH, "a trim per sound: run tests/sa_ofsynth_test.c --trims");
+_Static_assert(sizeof OFS_TRIM == OFS_NPATCH, "a trim per sound");
 
 /* ---- a voice (Overfall's of_voice, without the sample and the grains) ---- */
 typedef struct {
@@ -258,114 +255,16 @@ typedef struct {
     int32_t pm_w; float pm_lp, pm_lp2, pm_t, pm_len;
     float md[4][2], mc[4][2], mg[4];
     int16_t pid;                                  /* the patch it plays (another one: it ends) */
-    uint8_t kill;                                 /* (the side's, dropped under load: the blocks left of its fade, OFS_KILL) */
     float gain;                                   /* its trim */
     float hy;                                     /* (Overfall FM) at half rate: the last sample computed (between) */
     union { int16_t s[OFS_PN]; float f[OFS_PN / 2]; } b;   /* the string's or the pipe's line; nature's state */
 } ofs_voice_t;
-ENG_MEM_FITS("OVERFALL", sizeof(ofs_voice_t) * OFS_POLY);
-#define OFS_NP (NPART + 2)                       /* (Overfall FM: Felucca's parts, then ARP and SFX, the side's) */
+#define OFS_NP 2                                 /* the parts: 0 the swarm, 1 the keys */
 static uint32_t ofs_clock[OFS_NP];                /* samples, a part's (REELTAPE's springs: differences only, so a wrap
                                                   * after 27 hours is harmless) */
 static float ofs_wow[OFS_NP][2];                  /* REELTAPE's motor: its two slow phases, in turns, kept within 0..1 (as
                                                   * Overfall's from its clock, which loses its fractions after hours) */
 static uint32_t ofs_ages;
-
-OFS_FN static ofs_voice_t *ofs_voice_of(track_t *t, voice_t *v)
-{
-    if (t < &trk[0] || t >= &trk[NPART]) return 0;
-    uint32_t i = (uint32_t)(v - t->v);
-    return i < OFS_POLY ? (ofs_voice_t *)ENG_MEM(t - trk) + i : 0;
-}
-/* ---- (Overfall FM) a track's sound edited (sa_px.h): its patch copied and changed, kept per slot (the three synth
- * tracks, then ARP and SFX); the glue sets it, the voices of that slot playing that patch take it ---- */
-#include <stddef.h>
-#include "sa_px.h"
-#define OFS_PXO(f) ((uint16_t)offsetof(ofs_patch, f))
-#define OFS_PXB 0x8000u                                /* (a byte field: an enum) */
-static const uint16_t OFS_PX_AN[] = {OFS_PXO(p.an.wave1) | OFS_PXB, OFS_PXO(p.an.wave2) | OFS_PXB, OFS_PXO(p.an.mix2),
-    OFS_PXO(p.an.tune2), OFS_PXO(p.an.detune), OFS_PXO(p.an.noise), OFS_PXO(p.an.glide), OFS_PXO(p.an.cutoff),
-    OFS_PXO(p.an.res), OFS_PXO(p.an.drive), OFS_PXO(p.an.env_amt), OFS_PXO(p.an.fa), OFS_PXO(p.an.fd), OFS_PXO(p.an.fs),
-    OFS_PXO(p.an.fr), OFS_PXO(p.an.aa), OFS_PXO(p.an.ad), OFS_PXO(p.an.as), OFS_PXO(p.an.ar)};
-static const uint16_t OFS_PX_FM[] = {OFS_PXO(p.fm.algo) | OFS_PXB, OFS_PXO(p.fm.feedback), OFS_PXO(p.fm.vel_bright),
-    OFS_PXO(p.fm.ratio[0]), OFS_PXO(p.fm.ratio[1]), OFS_PXO(p.fm.ratio[2]), OFS_PXO(p.fm.ratio[3]),
-    OFS_PXO(p.fm.level[0]), OFS_PXO(p.fm.level[1]), OFS_PXO(p.fm.level[2]), OFS_PXO(p.fm.level[3]),
-    OFS_PXO(p.fm.decay[0]), OFS_PXO(p.fm.decay[1]), OFS_PXO(p.fm.decay[2]), OFS_PXO(p.fm.decay[3]),
-    OFS_PXO(p.fm.sustain[0]), OFS_PXO(p.fm.sustain[1]), OFS_PXO(p.fm.sustain[2]), OFS_PXO(p.fm.sustain[3]),
-    OFS_PXO(p.fm.attack), OFS_PXO(p.fm.release)};
-static const uint16_t OFS_PX_PM[] = {OFS_PXO(p.pm.type) | OFS_PXB, OFS_PXO(p.pm.bright), OFS_PXO(p.pm.body),
-    OFS_PXO(p.pm.hard), OFS_PXO(p.pm.detune), OFS_PXO(p.pm.vib), OFS_PXO(p.pm.decay), OFS_PXO(p.pm.release)};
-static const uint16_t OFS_PX_WT[] = {OFS_PXO(p.wt.table) | OFS_PXB, OFS_PXO(p.wt.pos), OFS_PXO(p.wt.detune),
-    OFS_PXO(p.wt.pos_env), OFS_PXO(p.wt.pos_decay), OFS_PXO(p.wt.lfo_rate), OFS_PXO(p.wt.lfo_pos), OFS_PXO(p.wt.cutoff),
-    OFS_PXO(p.wt.res), OFS_PXO(p.wt.env_amt), OFS_PXO(p.wt.aa), OFS_PXO(p.wt.ad), OFS_PXO(p.wt.as), OFS_PXO(p.wt.ar)};
-static const uint16_t OFS_PX_ME[] = {OFS_PXO(p.me.tape) | OFS_PXB, OFS_PXO(p.me.tone), OFS_PXO(p.me.wobble),
-    OFS_PXO(p.me.age), OFS_PXO(p.me.attack), OFS_PXO(p.me.length), OFS_PXO(p.me.release), OFS_PXO(p.me.vel) | OFS_PXB};
-_Static_assert(PX_LEN(OFS_PX_AN) == PX_LEN(PXD_AN) && PX_LEN(OFS_PX_FM) == PX_LEN(PXD_FM) &&
-               PX_LEN(OFS_PX_PM) == PX_LEN(PXD_PM) && PX_LEN(OFS_PX_WT) == PX_LEN(PXD_WT) &&
-               PX_LEN(OFS_PX_ME) == PX_LEN(PXD_ME), "a parameter each");
-/* (the sound pages' editing, ofs_px_map to ofs_px_set: in the flash, no OFS_FN, beside memcpy; ofs_px_slot and ofs_pp
- * always inlined into both) */
-static const uint16_t *ofs_px_map(int e, int *n)
-{
-    switch (e) {
-    case OFE_AN: *n = PX_LEN(OFS_PX_AN); return OFS_PX_AN;
-    case OFE_FM: *n = PX_LEN(OFS_PX_FM); return OFS_PX_FM;
-    case OFE_PM: *n = PX_LEN(OFS_PX_PM); return OFS_PX_PM;
-    case OFE_WT: *n = PX_LEN(OFS_PX_WT); return OFS_PX_WT;
-    case OFE_ME: *n = PX_LEN(OFS_PX_ME); return OFS_PX_ME;
-    default: *n = 0; return 0;
-    }
-}
-#define OFS_PXSLOTS 5                                  /* LEAD CHORD BASS (their tracks), ARP SFX (the sides) */
-static ofs_patch ofs_px[OFS_PXSLOTS] __attribute__((section(".pool")));
-static uint16_t ofs_px_on[OFS_PXSLOTS];               /* the patch + 1 it holds (0: none) */
-OFS_FN static inline __attribute__((always_inline)) int ofs_px_slot(int part)                /* a voice's part (0..NPART-1 tracks, NPART + side) */
-{
-    return part < 3 ? part : part >= NPART && part < NPART + 2 ? 3 + part - NPART : -1;
-}
-OFS_FN static inline __attribute__((always_inline)) const ofs_patch *ofs_pp(int part, int pid)
-{
-    int k = ofs_px_slot(part);
-    return k >= 0 && ofs_px_on[k] == (uint16_t)(pid + 1) ? &ofs_px[k] : &OFS_PATCH[pid];
-}
-/* a parameter's value in patch pid as it is made (the screen's starting point) */
-__attribute__((unused)) static float ofs_px_get(int pid, int i)
-{
-    int n;
-    pid = clamp(pid, 0, OFS_NPATCH - 1);
-    const uint16_t *m = ofs_px_map(OFS_PATCH[pid].engine, &n);
-    if (!m || i < 0 || i >= n) return 0.0f;
-    const uint8_t *b = (const uint8_t *)&OFS_PATCH[pid] + (m[i] & 0x7FFFu);
-    if (m[i] & OFS_PXB) return (float)*b;
-    float f;
-    memcpy(&f, b, sizeof f);
-    return f;
-}
-/* slot k plays patch pid with the edits v (SA_PX_N bytes, 0 its own); none (v 0, or every byte 0): as made */
-__attribute__((unused)) static void ofs_px_set(int k, int pid, const uint8_t *v)
-{
-    if ((unsigned)k >= OFS_PXSLOTS) return;
-    int n, any = 0, nd;
-    pid = clamp(pid, 0, OFS_NPATCH - 1);
-    const uint16_t *m = ofs_px_map(OFS_PATCH[pid].engine, &n);
-    const sa_pxd *d = sa_px_list(OFS_PATCH[pid].engine, &nd);
-    for (int i = 0; v && m && i < n; ++i) any |= v[i];
-    if (!any) { ofs_px_on[k] = 0; return; }
-    ofs_px_on[k] = 0;                                  /* (the voices on the preset while it is made) */
-    ofs_px[k] = OFS_PATCH[pid];
-    for (int i = 0; i < n && i < nd; ++i) {
-        if (!v[i]) continue;
-        float x = sa_px_val(&d[i], v[i]);
-        uint8_t *b = (uint8_t *)&ofs_px[k] + (m[i] & 0x7FFFu);
-        if (m[i] & OFS_PXB) *b = (uint8_t)(x + 0.5f);
-        else memcpy(b, &x, sizeof x);
-    }
-    ofs_px_on[k] = (uint16_t)(pid + 1);
-}
-OFS_FN static inline const ofs_patch *ofs_patch_of(const track_t *t)
-{
-    return ofs_pp((int)(t - trk) % NPART, clamp(t->p[P_E0], 0, OFS_NPATCH - 1));
-}
 
 /* ---- the wavetables ---- */
 #define OWT_F 8
@@ -414,7 +313,7 @@ OFS_FN static float ofs_env_of(float amt)                /* a filter envelope's 
  * WAVETABLE voices computed every other sample (the oscillators twice the step, the filter set for 22 kHz, its top
  * 9.9 kHz), the samples between the halfway of the two either side; the envelopes still a sample each. Half the work, a
  * bass's or a pad's sound under 10 kHz as it was */
-static volatile uint8_t ofs_half[6];
+static volatile uint8_t ofs_half[OFS_NP];
 OFS_FN static void oan_render(ofs_voice_t *v, const ofs_an *p, float fb, float *out, int n, int half)
 {
     const float env_amt = ofs_env_of(p->env_amt), res = ofs_res_of(p->res);
@@ -1033,7 +932,7 @@ OFS_FN static void ome_render(ofs_voice_t *v, const ofs_me *p, int part, float f
 OFS_FN static void ofs_start(ofs_voice_t *o, int pid, int note, int vel, int part)
 {
     pid = clamp(pid, 0, OFS_NPATCH - 1);
-    const ofs_patch *pp = ofs_pp(part, pid);
+    const ofs_patch *pp = &OFS_PATCH[pid];
     int sounding = o->active && o->pid == (int16_t)pid;
     o->note = (uint8_t)note;
     o->vel = (float)vel * (1.0f / 127.0f);
@@ -1066,21 +965,18 @@ OFS_FN static void ofs_start(ofs_voice_t *o, int pid, int note, int vel, int par
     o->active = 1;
 }
 
-OFS_FN static void ofs_note_on(track_t *t, voice_t *v)
+OFS_FN static void ofs_let_go(ofs_voice_t *o)          /* the key up: the envelopes' release */
 {
-    ofs_voice_t *o = ofs_voice_of(t, v);
-    if (o) ofs_start(o, t->p[P_E0], v->note, v->vel, (int)(t - trk) % NPART);
+    if (!o->held) return;
+    o->held = 0;
+    vd_env_gate(&o->amp, 0);
+    vd_env_gate(&o->fenv, 0);
 }
 
-OFS_FN static int ofs_done(track_t *t, voice_t *v)
-{
-    ofs_voice_t *o = ofs_voice_of(t, v);
-    return !o || !o->active;
-}
-
+/* n samples (at most 32) added to y; its frequency is v->freq, fb Overfall's BRIGHT (0.5: as made) */
 OFS_FN static void ofs_run(ofs_voice_t *o, const ofs_patch *pp, int part, float fb, float *y, int n)
 {
-    int half = part >= 0 && part < 6 && ofs_half[part];
+    int half = part >= 0 && part < OFS_NP && ofs_half[part];
     switch (pp->engine) {
     case OFE_AN: oan_render(o, &pp->p.an, fb, y, n, half); break;
     case OFE_FM: ofm_render(o, &pp->p.fm, fb, y, n); break;
@@ -1090,170 +986,11 @@ OFS_FN static void ofs_run(ofs_voice_t *o, const ofs_patch *pp, int part, float 
     }
 }
 
-OFS_FN static void ofs_render(track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+OFS_FN static void ofs_tick(uint32_t p)                  /* a block of 32 of a part (REELTAPE's motor) */
 {
-    ofs_voice_t *o = ofs_voice_of(t, v);
-    if (!o || !o->active || n > CTL) return;
-    if (o->pid != (int16_t)t->p[P_E0]) { o->active = 0; return; }   /* (another sound: this voice ends) */
-    const ofs_patch *pp = ofs_patch_of(t);
-    int part = (int)(t - trk) % NPART;
-    if (!v->gate && o->held) {                    /* let go: the envelopes' release */
-        o->held = 0;
-        vd_env_gate(&o->amp, 0); vd_env_gate(&o->fenv, 0);
-    }
-    /* the pitch as Felucca plays it (glide, bend, TUNE, the LFO), in Hz */
-    o->freq = vd_mtof((float)m->pitch16 * (1.0f / 16.0f)) * (1.0f + (float)m->fine * (1.0f / 4096.0f));
-    float fb = (float)clamp(t->p[P_E1], 0, 127) * (1.0f / 127.0f);   /* Overfall's BRIGHT */
-    float y[CTL];
-    for (uint32_t i = 0; i < n; i++) y[i] = 0.0f;
-    ofs_macros(t->p[P_E2], t->p[P_E3]);
-    ofs_run(o, pp, part, fb, y, (int)n);
-    float g = OFS_GAIN / 32768.0f * o->gain;
-    float a0 = (float)m->amp0 * g, da = ((float)m->amp1 - (float)m->amp0) * g / (float)n;
-    for (uint32_t i = 0; i < n; i++, a0 += da) {
-        float s = y[i] * a0;
-        out[i] += (int32_t)(s > 60000.0f ? 60000.0f : s < -60000.0f ? -60000.0f : s);
-    }
-}
-
-OFS_FN static void ofs_tick(uint32_t p)
-{
-    ofs_clock[p] += CTL;
-    ofs_wow[p][0] += CTL * (0.55f / OFS_SR);
-    ofs_wow[p][1] += CTL * (0.23f / OFS_SR);
+    ofs_clock[p] += 32u;
+    ofs_wow[p][0] += 32.0f * (0.55f / OFS_SR);
+    ofs_wow[p][1] += 32.0f * (0.23f / OFS_SR);
     for (int k = 0; k < 2; k++) if (ofs_wow[p][k] >= 1.0f) ofs_wow[p][k] -= 1.0f;
 }
-OFS_FN static void ofs_block(track_t *t) { ofs_tick((uint32_t)(t - trk) % NPART); }
-
-/* ---- (Overfall FM) the side: ARP's and SFX's voices, outside Felucca's parts (no track, no Felucca voice: the notes
- * straight from the groove, the envelopes Overfall's own). Mono out, at the voices' level (Felucca's voice scale);
- * fx.c sa_side_mix places and sends it. The voices in the pool ---- */
-#define OFS_SIDES 2
-#ifndef OFS_BUSY
-#define OFS_BUSY() 0                         /* (the host tests: no load) */
-#endif
-#ifndef OFS_LM_OVER
-#define OFS_LM_OVER() 0                      /* (the host tests: no load model) */
-#endif
-#define OFS_KILL 8                                /* a dropped side voice's fade, in blocks */
-static const uint8_t OFS_SIDE_N[OFS_SIDES] = {3, 2};   /* (ARP three, SFX two: a held sound and the next) */
-static ofs_voice_t ofs_side_v[5] __attribute__((section(".pool")));
-static int16_t ofs_side_pid[OFS_SIDES];
-OFS_FN static ofs_voice_t *ofs_side_first(int sd) { return &ofs_side_v[sd ? OFS_SIDE_N[0] : 0]; }
-OFS_FN static void ofs_side_sound(int sd, int pid)       /* its sound (another: its voices end) */
-{
-    if ((unsigned)sd >= OFS_SIDES) return;
-    ofs_side_pid[sd] = (int16_t)clamp(pid, 0, OFS_NPATCH - 1);
-}
-OFS_FN static void ofs_side_on(int sd, int note, int vel)
-{
-    if ((unsigned)sd >= OFS_SIDES) return;
-    ofs_voice_t *v = ofs_side_first(sd), *o = 0;
-    for (int i = 0; i < OFS_SIDE_N[sd] && !o; i++)   /* (the same note again: its voice; else a free one; else the
-                                                     * oldest) */
-        if (v[i].active && v[i].note == note) o = &v[i];
-    if (!o && (OFS_BUSY() || OFS_LM_OVER()))      /* (Overfall FM) the audio loaded (or the load model over its cap): the oldest one sounding taken
-                                                     * over, no voice more */
-        for (int i = 0; i < OFS_SIDE_N[sd]; i++)
-            if (v[i].active && (!o || (int32_t)(v[i].age - o->age) < 0)) o = &v[i];
-    for (int i = 0; i < OFS_SIDE_N[sd] && !o; i++)
-        if (!v[i].active) o = &v[i];
-    if (!o) {
-        o = &v[0];
-        for (int i = 1; i < OFS_SIDE_N[sd]; i++)
-            if ((int32_t)(v[i].age - o->age) < 0) o = &v[i];
-    }
-    o->kill = 0;
-    ofs_start(o, ofs_side_pid[sd], note, vel, NPART + sd);
-}
-OFS_FN static void ofs_side_off(int sd, int note)
-{
-    if ((unsigned)sd >= OFS_SIDES) return;
-    ofs_voice_t *v = ofs_side_first(sd);
-    for (int i = 0; i < OFS_SIDE_N[sd]; i++)
-        if (v[i].active && v[i].held && v[i].note == note) {
-            v[i].held = 0;
-            vd_env_gate(&v[i].amp, 0); vd_env_gate(&v[i].fenv, 0);
-        }
-}
-OFS_FN static void ofs_side_all_off(int sd)
-{
-    if ((unsigned)sd >= OFS_SIDES) return;
-    ofs_voice_t *v = ofs_side_first(sd);
-    for (int i = 0; i < OFS_SIDE_N[sd]; i++)
-        if (v[i].active && v[i].held) {
-            v[i].held = 0;
-            vd_env_gate(&v[i].amp, 0); vd_env_gate(&v[i].fenv, 0);
-        }
-}
-/* a block of side sd into y (added, n <= CTL), BRIGHT fb 0..1; 1: something sounded */
-OFS_FN static int ofs_side_render(int sd, float fb, int reso, int env, float *y, int n)
-{
-    if ((unsigned)sd >= OFS_SIDES || n > CTL) return 0;
-    ofs_voice_t *v = ofs_side_first(sd);
-    const ofs_patch *pp = ofs_pp(NPART + sd, ofs_side_pid[sd]);
-    int any = 0;
-    float t[CTL];
-    ofs_tick(NPART + (uint32_t)sd);
-    for (int i = 0; i < OFS_SIDE_N[sd]; i++) {
-        ofs_voice_t *o = &v[i];
-        if (!o->active) continue;
-        if (o->pid != ofs_side_pid[sd]) { o->active = 0; continue; }
-        for (int k = 0; k < n; k++) t[k] = 0.0f;
-        ofs_macros(reso, env);
-        ofs_run(o, pp, NPART + sd, fb, t, n);
-        float g = OFS_GAIN * o->gain;
-        if (o->kill) {                             /* (dropped: faded out over OFS_KILL blocks, ~6 ms, then gone) */
-            float g0 = g * (float)o->kill / (float)OFS_KILL, dg = g / ((float)OFS_KILL * (float)n);
-            for (int k = 0; k < n; k++) y[k] += t[k] * (g0 - dg * (float)k);
-            if (!--o->kill) o->active = 0;
-        } else {
-            for (int k = 0; k < n; k++) y[k] += t[k] * g;
-        }
-        any = 1;
-    }
-    return any;
-}
-/* the CPU over its budget (audio.c shed_voice): one of the side's voices dropped, the oldest; held 0: only one already
- * let go. 1: one was */
-OFS_FN static int ofs_side_shed(int held)
-{
-    ofs_voice_t *best = 0;
-    for (int i = 0; i < OFS_SIDE_N[0] + OFS_SIDE_N[1]; i++) {
-        ofs_voice_t *o = &ofs_side_v[i];
-        if (!o->active || o->kill || (o->held && !held)) continue;
-        if (!best || (int32_t)(o->age - best->age) < 0) best = o;
-    }
-    if (!best) return 0;
-    best->kill = OFS_KILL;
-    return 1;
-}
-
-static const preset_t OFS_PRESETS[] = {
-    {"OVERFALL", {0, 64, 0, 0, 0, 0, 0, 0}, {0, 64, 127, 40}, 0, 0, FX(0, 0, 0, 0), 0},
-};
-static const engine_t ENG_OVERFALL = {
-    .name = "OVERFALL",
-    .page_title = {"SOUND", "-"},
-    .edit = {
-        {"SOUND", F_INT, 0, 511, 0, 0, 0},
-        {"BRIT", F_PCT, 0, 127, 64, 0, 0},
-        {"-", F_INT, 0, 127, 0, 0, 0},
-        {"-", F_INT, 0, 127, 0, 0, 0},
-        {"-", F_INT, 0, 127, 0, 0, 0},
-        {"-", F_INT, 0, 127, 0, 0, 0},
-        {"-", F_INT, 0, 127, 0, 0, 0},
-        {"-", F_INT, 0, 127, 0, 0, 0},
-    },
-    .presets = OFS_PRESETS,
-    .npresets = 1,
-    .knob = {P_E0, P_E1, P_E2, P_E3},
-    .poly = OFS_POLY,
-    .note_on = ofs_note_on,
-    .render = ofs_render,
-    .block = ofs_block,
-    .ownenv = 1,
-    .done = ofs_done,
-    .mem = sizeof(ofs_voice_t) * OFS_POLY,
-};
-#undef clamp                                       /* (the rest of the firmware: dsp.c's) */
+#undef clamp

@@ -22,8 +22,9 @@ jobs:
         run: sh tools/get_toolchain.sh
       - name: Host tests
         run: |
-          cc -O1 -g -fsanitize=undefined,address tests/ws_test.c -lm -o /tmp/ws_test && /tmp/ws_test
-          cc -O1 -g -fsanitize=undefined,address tests/ws_view_test.c -o /tmp/ws_view && /tmp/ws_view /tmp
+          mkdir -p build/gen && python3 tools/gen_of_wavetables.py build/gen/sa_ofwt.h
+          cc -O1 -g -fsanitize=undefined,address -Ibuild/gen tests/ws_test.c -lm -o /tmp/ws_test && /tmp/ws_test
+          cc -O1 -g -fsanitize=undefined,address -Ibuild/gen tests/ws_view_test.c -o /tmp/ws_view && /tmp/ws_view /tmp
       - name: Build
         run: ./build.sh
       - name: Name the package

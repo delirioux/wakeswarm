@@ -4,9 +4,6 @@
  * guards; then LCD, input (TIMER5 IRQ, 10 kHz), audio (ALNK0 IRQ). */
 extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
 extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
-#if FELUCCA_CPU2
-#endif
-
 
 #include "timer5.c"                         /* input/USB tick; host-tested with nested audio */
 extern void isr_timer5(void);
@@ -29,57 +26,32 @@ static void fm1_fault(const fm1_crash_t *c)
     char b[12];
     uint32_t t0;
     fm1_audio_stop();
-    scr_wake_now();                                   /* (MENU > SCREEN OFF: the panel on first) */
-    lcd_fill(0, 0, 240, 240, UI_CRASH_BG);            /* fixed, outside the palettes */
-    draw_text_line(0, 8, 240, &AF_M, "WAKESWARM CRASH", UI_CRASH_INK, UI_CRASH_BG, 1);
+    lcd_fill(0, 0, 240, 240, 0x9000u);            
+    draw_text_line(0, 8, 240, &AF_M, "WAKESWARM CRASH", 0xFFFFu, 0x9000u, 1);
     hexs(b, c->vec);
-    draw_text_line(10, 40, 220, &AF_M, b, UI_CRASH_INK, UI_CRASH_BG, 0);
+    draw_text_line(10, 40, 220, &AF_M, b, 0xFFFFu, 0x9000u, 0);
     hexs(b, c->pc);
-    draw_text_line(10, 60, 220, &AF_M, b, UI_CRASH_INK, UI_CRASH_BG, 0);
+    draw_text_line(10, 60, 220, &AF_M, b, 0xFFFFu, 0x9000u, 0);
     hexs(b, c->emu);
-    draw_text_line(10, 84, 220, &AF_M, b, UI_CRASH_INK, UI_CRASH_BG, 0);
+    draw_text_line(10, 84, 220, &AF_M, b, 0xFFFFu, 0x9000u, 0);
     hexs(b, c->dbg);
-    draw_text_line(10, 102, 220, &AF_M, b, UI_CRASH_INK, UI_CRASH_BG, 0);
+    draw_text_line(10, 102, 220, &AF_M, b, 0xFFFFu, 0x9000u, 0);
     hexs(b, c->rets);
-    draw_text_line(10, 120, 220, &AF_M, b, UI_CRASH_INK, UI_CRASH_BG, 0);
+    draw_text_line(10, 120, 220, &AF_M, b, 0xFFFFu, 0x9000u, 0);
     t0 = fm1_ticks();
     while ((uint32_t)(fm1_ticks() - t0) < 4000u * 1000u * FM1_TICKS_PER_US)
         ;
     fm1_reboot();
 }
 
-/* The power-on LED sweep (1.1, bsp/boards/fm1/fm1_led_anim.h: a soft light over the keys left to right, then the buttons swell
- * and settle on the glow; ~0.70 s), started before the scan and run by it: nothing waits for it, the splash's 430 ms
- * and the first ~0.27 s of the UI go by under it (the UI's LEDs from its end, or at once on a key or a button down).
- * Every LEDS setting: it is no idle glow; with DIM HI / DIM LO it ends on that glow (and is drawn over that glow
- * level), with OFF / INV dark. Not with MENU > ANIM OFF (no motion: the LEDs as the UI has them at once), not after a crash (a crash record newer than the last boot saw: the crash screen's
- * reset), a hang (a WDT reset) or a failed boot (bootguard: the last one died within its first 30 s): straight to the
- * UI. The UBOOT paths never get here. */
-static uint32_t crash_seen __attribute__((section(".noinit")));   /* fm1_crash.count at the last boot */
-static uint8_t boot_clean;                    /* no crash, hang (WDT) or failed boot before this one (boot_leds):
-                                               * the sweep runs and the autosave is restored (project.c autosave_boot) */
-static void boot_leds(void)
-{
-    uint32_t crashed = fm1_crash.magic == FM1_CRASH_MAGIC && fm1_crash.count != crash_seen;   /* (a fault of the
-                                                   * second core's leaves no record: it is retired, core 0 plays on) */
-    crash_seen = fm1_crash.count;
-    boot_clean = !crashed && !bootguard.failed && !(fm1_boot.p3_rst & 4u);
-    fm1_led_dim_level(settings_leds == LEDS_DIM_LO);
-}
-
 static void fm1_main(void)
 {
     uint32_t ms;
-#if FELUCCA_CPU2
-    uint8_t c1_told = 0;                                /* CORE 1 MISREAD shown (and ON cleared) */
-#endif
     persist_boot();
 #if FELUCCA_OTA
     if (flash_ok)
         ota_boot_cleanup();                             /* staging area left by an update */
 #endif
-    settings_init();
-    usb_serial_apply();                                 /* (#67: the saved USB SERIAL before usb_start) */
     lcd_init();
     ws_splash();                                        /* (ws_fw.c) */
     if (felucca_dbg.magic != DBG_MAGIC) {
@@ -101,23 +73,11 @@ static void fm1_main(void)
     ws_fw_init();                                       /* WakeSwarm (ws_fw.c) */
     led_pos_init();
     master_boot();
-    kb_boot_hold = 1;                         /* #137: no notes from the keys before the UI (seq.c keyboard_block) */
-#if FELUCCA_CPU2
-    /* (Overfall FM: MENU > SYSTEM > CORE 1, sa_fw.c sa_cpu2_poll) */
-    if (!bootguard.failed && (ui_prefs2 & (PREF_CPU2_ON >> 16))) {
-        /* the second core (felucca-bsp chip/fm1_cpu1.h; fx.c mix_block hands it parts), at power-on, before the
-         * audio and the timers (started later it never reaches its entry). It starts in the chip's ROM: fm1_cpu1_start
-         * opens the PC limits meanwhile. MENU > CORE 1 OFF (ON out of the box since Overfall FM 0.2, sa_fw.c), a crash in the last boot's first 30 s, or
-         * no answer: one core, as 1.6 */
-        fm1_cpu1_start();
-    }
-#endif
     audio_init();
     usb_start();
 #if FELUCCA_UART
     uart_midi_init();
 #endif
-    boot_leds();
     timer5_start();
     fm1_guard_lock_top();
     fm1_irq_enable_all();
@@ -126,97 +86,57 @@ static void fm1_main(void)
         panel_setup();                        /* OCT- + OCT+ held at power-on */
         settings_save();
     }
-    for (ms = 30u; ms < WS_SPLASH_MS; ms += 10u) {   /* Overfall FM's logo, 0.75 s with the 30 ms above */
+    for (ms = 30u; ms < WS_SPLASH_MS; ms += 10u) {
         fm1_delay_ms(10);
         master_poll();
     }
     for (ms = 0; ms < FM1_NCOL; ms++)
-        fm1_led[ms] = 0;                      /* (dark till Overfall FM's first frame lights its own) */
-    /* (Overfall FM 0.8.36: Felucca's keyboard stays silent for good. Overfall FM plays the keys itself (sa_ui.c sv_key, in the
-     * scale, on the layer open); with Felucca's keyboard on as well every key also played its own raw note on the
-     * first track, LEAD: two notes for one key, and a drum key sounded LEAD too) */
+        fm1_led[ms] = 0;
     lcd_fill(0, 0, 240, 240, 0);
-    scrn.idle = fm1_ms;                        /* (MENU > SCREEN OFF: from here) */
 
     for (;;) {
         uint32_t m = fm1_ms;
         fm1_wdt_feed();
-#ifdef KT_ROWKEYS
-        kt_poll(m);                                     /* 1.8 AFTERTOUCH (keytouch.c) */
-#endif
         usb_retry(fm1_ms);
         if (fm1_ms > 30000u && bootguard.pending) {     /* a crash or hang in the first 30 s counts */
             bootguard.pending = 0;
             bootguard.failed = 0;
         }
-#if FELUCCA_CPU2
-        if (*(volatile uint8_t *)&fm1_cpu1_gave_up && !c1_told) {   /* (the ISR's) */
-            c1_told = 1;                                /* (once: ON set again afterwards stays, for the next power-on) */
-            if (ui_prefs2 & (PREF_CPU2_ON >> 16)) {
-                ui_prefs2 &= (uint8_t)~(PREF_CPU2_ON >> 16);   /* core 1 misread or stopped answering on this FM-1: one
-                                                         * core from now on (MENU > CORE 1 ON tries again) */
-                settings_later();
-            }
-            ui_message("CORE 1 MISREAD: OFF");     /* (ui.msg: 23 characters at most) */
-        }
-#endif
         {
-#ifdef KT_ROWKEYS
-            int32_t b = kt_adc_batt(m);                 /* battery: slow IIR (1.8: once a second while the keys are read) */
-#else
-            int32_t b = fm1_adc_read(FM1_ADC_BATT);     /* battery: slow IIR (the web emulator: no keytouch.c) */
-#endif
+            int32_t b = fm1_adc_read(FM1_ADC_BATT);     /* battery: slow IIR */
             if (b > 0)
                 song.batt_raw = song.batt_raw ? song.batt_raw + (b - song.batt_raw) / 32 : b;
         }
         master_poll();
-        {   /* OCT- + OCT+ held 5 s: enter UBOOT with RAM intact (debug / update); a countdown
-             * shows from 2 s over the whole screen (the menu and the dialogs too: ui_draw), letting
-             * go cancels it */
+        {   /* OCT- + OCT+ held 5 s: UBOOT with RAM intact (debug / update); a countdown shows from 2 s, letting go
+             * cancels it */
             static uint32_t t0;
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
-            /* (Overfall FM 1.0.6: OCT- and OCT+ are WASH and THROW, held together while playing: no UBOOT then, only
-             * stopped, its countdown on Overfall FM's screen. It went to UBOOT mid-set, silent, looking like a crash) */
-            if (ui.uboot && (fm1_in.buttons & both) == both && fm1_ms - t0 <= 5000u) ws_uboot_msg(ui.uboot);
             if ((fm1_in.buttons & both) != both) {
-                if (ui.uboot) {
-                    ui.uboot = 0;
-                    ui.force = 1;                       /* what the countdown covered */
-                    ui_message("UPDATE CANCELLED");
-                }
                 t0 = fm1_ms;
-            } else if (fm1_ms - t0 > 2000u && fm1_ms - t0 <= 5000u) {
-                uint32_t left = (5000u - (fm1_ms - t0) + 999u) / 1000u;
-                if (left != ui.uboot) {
-                    ui.uboot = (uint8_t)left;
-                    ui.force = 1;
-                }
             } else if (fm1_ms - t0 > 5000u) {
                 fm1_audio_stop();
-                scr_wake_now();
                 lcd_fill(0, 0, 240, 240, T_BG);
                 draw_text_box(0, 110, 240, &AF_M, "UBOOT", T_THEME, 1);
                 usb_detach();
                 fm1_delay_ms(30);
                 bootguard.pending = 0;                  /* intentional reset: not a failed boot */
                 fm1_enter_uboot();
+            } else if (fm1_ms - t0 > 2000u) {
+                ws_uboot_msg((5000u - (fm1_ms - t0) + 999u) / 1000u);
             }
         }
 #if FELUCCA_OTA
             ota_service();                              /* M-UPGRADE handshake (no editor here: always) */
         if (usb.ota_req) {                              /* M-UPGRADE upgrade command */
             usb.ota_req = 0;
-            panic_req = (1u << NTRK) - 1u;               /* every track (bit per track) */
-            scr_wake_now();                             /* (its progress on the screen) */
             if (flash_ok)
                 ota_session();                          /* returns only if nothing was committed */
             lcd_fill(0, 0, 240, 240, 0);
-            ui.force = 1;
         }
 #endif
         if (usb.uboot_req) {                            /* SysEx F0 22 24 35 7D F7 from the host */
             fm1_audio_stop();
-            scr_wake_now();
             lcd_fill(0, 0, 240, 240, T_BG);
             draw_text_box(0, 110, 240, &AF_M, "UBOOT (USB)", T_THEME, 1);
             fm1_delay_ms(20);
@@ -226,19 +146,13 @@ static void fm1_main(void)
             fm1_enter_uboot();
         }
         felucca_dbg.ui_frames++;
-        felucca_dbg.page = ui.page;
-        felucca_dbg.home = ui.home;
         felucca_dbg.stage = 1;
         ws_input();
-        settings_poll();
         felucca_dbg.stage = 2;
         ws_frame();
         felucca_dbg.stage = 9;
         while (fm1_ms - m < 15u) {                               /* ~60 UI frames/s at most */
             ws_input();
-#if FELUCCA_OTA && !FELUCCA_SARDINE
-            ed_service();                       /* editor replies without waiting for the next frame */
-#endif
         }
     }
 }
@@ -246,11 +160,9 @@ static void fm1_main(void)
 void fm1_cstart(void)
 {
     uint32_t *s, *d, p3, src, wdt;
-#if FELUCCA_CPU2
     fm1_cpu1_stop();                           /* (after Jangada, X0X): a second core still running from before
                                                 * this reset (a watchdog, a fault, another firmware) would read the RAM
                                                 * cleared below */
-#endif
     fm1_time_init();
     fm1_reset_reason();
     p3 = fm1_boot.p3_rst;

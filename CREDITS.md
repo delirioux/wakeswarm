@@ -2,15 +2,17 @@
 
 **WakeSwarm** is by delirioux and Claude. It is a fork of [Overfall FM](https://github.com/delirioux/overfall-fm) (commit
 1bf99a1, delirioux, GPL-3.0-only), on [Felucca](https://github.com/hugelton/Felucca) 1.8.4 by Leo Kuroshita, Hügelton
-Instruments. `firmware/bsp` is [felucca-bsp](https://github.com/hugelton/felucca-bsp) 9670b5d (MPL-2.0) and `firmware/engines`
-[Felucca-Engines](https://github.com/hugelton/Felucca-Engines) 9a304aa (MIT), kept here as files.
+Instruments. `firmware/bsp` is [felucca-bsp](https://github.com/hugelton/felucca-bsp) 9670b5d (MPL-2.0), kept here as files.
 
 The FM-1 panel of the browser version (`web/try`) is drawn as in Felucca's, with the DotGothic16 font (SIL OFL 1.1,
 `web/try/fonts/OFL.txt`).
 
+**Every sound is made by [Overfall](https://github.com/delirioux/overfall)'s synths** (`firmware/src/of_synth.c`), as Overfall FM has
+them, on the maths of the VIBE FM SDK (Sven Trogus, Apache-2.0). Felucca's sound engines, effects and sequencer are gone.
+
 Its own parts are the swarm, its picture and the glue (`firmware/src/ws_*`). The hardware layer, USB, the update and the way
-back, the drawing of text and the build are Felucca's. Overfall FM's credits follow, with parts this firmware does not use
-at the moment.
+back, the drawing of text and the build are Felucca's. Overfall FM's credits follow, with parts this firmware does not
+use.
 
 ## Overfall FM
 
@@ -22,7 +24,7 @@ at the moment.
   synthesis and its sixteen kits (delirioux, GPL-3.0-only), with the maths of the
   [VIBE FM SDK](https://github.com/Vibe-FM-SDK/vibe-fm-sdk)'s `vibe_dsp` (Sven Trogus, Apache-2.0) that it is built on
 
-- **Overfall's synths and sounds** (`firmware/src/sa_ofsynth.c`, `sa_ofsounds.inc`, `tools/gen_of_wavetables.py`):
+- **Overfall's synths and sounds** (`firmware/src/of_synth.c`, `of_sounds.inc`, `tools/gen_of_wavetables.py`):
   [Overfall](https://github.com/delirioux/overfall)'s analog, FM, physical, wavetable and tape-keyboard engines, its
   wavetables and its 388 sounds (delirioux, GPL-3.0-only), with the same `vibe_dsp` maths (Sven Trogus, Apache-2.0)
 
@@ -55,7 +57,7 @@ thanks the work below; each keeps its own licence (see [LICENSE](LICENSE), [LICE
   ([Felucca-Engines](https://github.com/hugelton/Felucca-Engines), [MIT](LICENSES/MIT-Felucca-Engines.txt))
 - Fonts: [Inter Tight](https://github.com/rsms/inter-tight) by The Inter Project Authors, [SIL OFL 1.1](LICENSES/OFL-InterTight.txt);
   the browser emulator's labels: [DotGothic16](https://github.com/fontworks-fonts/DotGothic16) by The DotGothic16 Project Authors, [SIL OFL 1.1](LICENSES/OFL-DotGothic16.txt)
-- Samples: [Versilian Studios](https://versilian-studios.com/) [VSCO-2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and [VCSL](https://github.com/sgossner/VCSL), CC0 1.0: the SAMPLE sets, also SLICE's PIANO and PIANO HD ([attribution](assets/samples-cc0/ATTRIBUTION.txt))
+- Samples: [Versilian Studios](https://versilian-studios.com/) [VSCO-2 Community Edition](https://github.com/sgossner/VSCO-2-CE) and [VCSL](https://github.com/sgossner/VCSL), CC0 1.0: the SAMPLE sets, also SLICE's PIANO and PIANO HD 
 - VOICE engine: after [klattsch](https://github.com/tgies/klattsch) by Tony Gies (MIT); formant data from Klatt (1980) and Hillenbrand et al. (1995)
 - PHYS engine: models ported from [DaisySP](https://github.com/electro-smith/DaisySP) by Electrosmith and Emilie Gillet ([MIT](LICENSES/MIT-DaisySP.txt)) and from Emilie Gillet's [eurorack](https://github.com/pichenettes/eurorack) code ([MIT](LICENSES/MIT-Rings.txt))
 - FM6 engine: msfa from [Dexed](https://github.com/asb2m10/dexed) by Google Inc. and Pascal Gauthier ([Apache-2.0](LICENSES/Apache-2.0-msfa.txt))

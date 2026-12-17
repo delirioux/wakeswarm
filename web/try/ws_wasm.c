@@ -18,6 +18,9 @@ API(rec) void rec(int on) { ws_tension(on); }
 API(sleep) void sleep(void) { ws_sleep(); }
 API(knob) void knob(uint32_t i, uint32_t v) { if (i < WK_N) ws.knob[i] = (uint8_t)(v > 100u ? 100u : v); }
 API(voices) void voices(uint32_t n) { ws.nv = n < 4u ? 4u : n > WS_MAXV ? WS_MAXV : n; }
+API(sounds) uint32_t sounds(int keys) { return keys ? WS_NKEYS : WS_NSWARM; }
+API(sound_is) const char *sound_is(int keys) { return keys ? WS_KEYS[ws.ksound].name : WS_SWARM[ws.sound].name; }
+API(pick) void pick(int keys, uint32_t i) { if (i < sounds(keys)) { if (keys) ws.ksound = (uint8_t)i; else ws.sound = (uint8_t)i; } }
 API(count) uint32_t count(void) { return ws.nv; }
 API(state) uint32_t state(void) { return ws.asleep | (ws.tense ? 2u : 0u); }
 API(sound) float *sound(void)                        /* 128 frames: 128 left, 128 right */

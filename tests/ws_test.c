@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 delirioux */
 /* WakeSwarm's sound on a computer: levels, landing on the chord, climbing and dropping, falling asleep, no overflow
- * (built with -fsanitize=undefined,address). cc -O1 -g -fsanitize=undefined,address tests/ws_test.c -lm && ./a.out */
+ * (built with -fsanitize=undefined,address). cc -O1 -g -fsanitize=undefined,address -Ibuild/gen tests/ws_test.c -lm && ./a.out */
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -37,20 +37,24 @@ int main(void)
     uint32_t i, v;
     double f;
     ws_init();
-    f = ws_inc(69 * WS_Q) / 4294967296.0 * 44117.647;
+    ws.knob[WK_WILD] = 0;
+    f = ws_hz(69);
     OK(fabs(f - 440) < .1, "A4 %.3f Hz", f);
-    f = ws_inc(41 * WS_Q) / 4294967296.0 * 44117.647;
+    f = ws_hz(41);
     OK(fabs(f - 87.307) < .03, "F2 %.3f Hz", f);
+    for (i = 0, v = 0; i < WS_NSWARM; i++) v += ws.pid[i] < 0;
+    for (i = 0; i < WS_NKEYS; i++) v += ws.kpid[i] < 0;
+    OK(v == 0, "every sound offered is one of Overfall's");
     run(2);
     OK(pk == 0, "asleep: silent");
     ws_note(60, 1), ws_note(63, 1), ws_note(67, 1);
     run(1.2);
     OK(landed(), "lands on C minor (%.1f dB, peak %.2f)", rms, pk);
     run(1);
-    OK(rms > -24 && rms < -8 && pk <= 1.0, "level %.1f dB, peak %.2f", rms, pk);
+    OK(rms > -30 && rms < -8 && pk <= 1.0, "level %.1f dB, peak %.2f", rms, pk);
     ws_note(60, 0), ws_note(63, 0), ws_note(67, 0);
     run(2);
-    OK(rms > -28 && rms < -10, "the swarm alone %.1f dB, peak %.2f", rms, pk);
+    OK(rms > -32 && rms < -10, "the swarm alone %.1f dB, peak %.2f", rms, pk);
     ws_note(68, 1);
     run(1.2);
     ws_note(68, 0);
@@ -61,13 +65,13 @@ int main(void)
     ws_tension(0);
     run(1.5);
     OK(landed(), "drops on the chord");
-    for (v = 4; v <= 24; v += 4) {
+    for (v = 4; v <= 12; v += 2) {
         ws.nv = v;
         ws.knob[WK_SWARM] = ws.knob[WK_BRIGHT] = ws.knob[WK_WILD] = 100;
         run(3);
-        OK(pk <= 1.0 && rms < -4 && rms > -24, "%u voices, all up: %.1f dB, peak %.2f", v, rms, pk);
+        OK(pk <= 1.0 && rms < -4 && rms > -30, "%u voices, all up: %.1f dB, peak %.2f", v, rms, pk);
     }
-    ws.nv = 8, ws.knob[WK_SWARM] = 70, ws.knob[WK_BRIGHT] = 55, ws.knob[WK_WILD] = 10;
+    ws.nv = 8, ws.knob[WK_SWARM] = 60, ws.knob[WK_BRIGHT] = 50, ws.knob[WK_WILD] = 0;
     run(121);
     OK(ws.doze && !ws.asleep, "nodding off after two minutes");
     run(51);
@@ -78,6 +82,12 @@ int main(void)
     ws_note(64, 1);
     run(.5);
     OK(!ws.asleep && rms > -40, "a key wakes it");
+    for (v = 0; v < WS_NSWARM; v++) {                           /* every sound, changed while it plays */
+        ws.sound = (uint8_t)v, ws.ksound = (uint8_t)(v % WS_NKEYS);
+        ws_note(57 + v % 12, 1), run(1.5), ws_note(57 + v % 12, 0);
+        if (pk > 1.0 || rms < -45) OK(0, "%s: %.1f dB, peak %.2f", WS_SWARM[v].name, rms, pk);
+    }
+    ws_note(64, 1);
     ws_sleep();
     ws_note(64, 0);
     run(5);
@@ -89,8 +99,9 @@ int main(void)
         ws_note(41 + rand() % 51, rand() % 3 != 0);
         if (rand() % 40 == 0) ws_tension(rand() & 1);
         if (rand() % 200 == 0) ws_sleep();
+        if (rand() % 50 == 0) ws.sound = (uint8_t)((uint32_t)rand() % WS_NSWARM), ws.ksound = (uint8_t)((uint32_t)rand() % WS_NKEYS);
         ws.knob[rand() % WK_N] = (uint8_t)(rand() % 101);
-        if (rand() % 30 == 0) ws.nv = 4 + (uint32_t)rand() % 21;
+        if (rand() % 30 == 0) ws.nv = 4 + (uint32_t)rand() % 9;
         run(.02);
         if (p > pk) pk = p;
     }

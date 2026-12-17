@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 delirioux */
 /* WakeSwarm's picture on a computer: pictures of it asleep, on a chord, loose and falling asleep, as .ppm files in the
- * folder given. cc -O1 -g -fsanitize=undefined,address tests/ws_view_test.c && ./a.out /tmp */
+ * folder given. cc -O1 -g -fsanitize=undefined,address -Ibuild/gen tests/ws_view_test.c && ./a.out /tmp */
 #include <stdio.h>
 #define WS_POOL
 #define WS_RATE 44117.647f

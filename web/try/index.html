@@ -37,7 +37,8 @@ a { color: inherit; }
 </div>
 <p id="hint" role="status">Turn your sound on and play a chord to wake the swarm.</p>
 <p>Hold REC and it tears loose and climbs; let go and it drops on your chord. PLAY puts it to sleep.<br>
-KNOB 1 swarm, KNOB 2 wild, KNOB 3 lights, KNOB 4 bright, SELECT voices. Drag a knob up or down, or use the wheel.<br>
+PRESETS changes the swarm's sound, ALGORITHM the sound of your own notes. KNOB 1 to 4: swarm, wild, lights, bright. SELECT: voices.<br>
+Drag a knob up or down, or use the wheel.<br>
 On your keyboard: Z to / and Q to O are the keys, the space bar is REC, [ and ] are OCT.</p>
 <p><a href="../install/">Install it on your FM-1</a> · <a href="https://github.com/delirioux/wakeswarm">Source</a></p>
 <p><small>The firmware's own sound and picture, in your browser. The FM-1 itself shows fewer pictures a second.
@@ -168,7 +169,7 @@ const WORKLET = `registerProcessor("swarm", class extends AudioWorkletProcessor 
   process(i, o) { if (!this.w) return true; for (const [f, ...a] of this.q.splice(0)) this.w[f](...a);
     const p = this.w.sound(), b = this.w.memory.buffer, c = o[0]; c[0].set(new Float32Array(b, p, 128)); c[1].set(new Float32Array(b, p + 512, 128)); return true; } });`;
 let view = null, ac = null, gain = null, node = null, ready = false, oct = 0, nv = 0, touched = "", touchedAt = -1e9;
-const early = [], K = [70, 10, 50, 55], KN = ["swarm", "wild", "lights", "bright"];
+const early = [], K = [60, 20, 50, 50], SND = [0, 0], KN = ["swarm", "wild", "lights", "bright"];
 const say = (t) => { document.getElementById("hint").textContent = t; };
 function tell(...m) {
   if (view) view[m[0]](...m.slice(1));
@@ -239,13 +240,21 @@ for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => {
 });
 
 // ---- knobs
+function name(w) {
+  if (!view) return "";
+  const b = new Uint8Array(view.memory.buffer, view.sound_is(w)); return new TextDecoder().decode(b.slice(0, b.indexOf(0)));
+}
 function drawKnob(k) { if (k.ind) k.ind.setAttribute("transform", `rotate(${angle[k.name]} ${k.x} ${k.y})`); }
 function turn(k, n) {
   if (k.role === "master") {
     master = Math.max(0, Math.min(1023, master + n * 16)); angle.MASTER = -135 + 270 * master / 1023; drawKnob(k);
     if (gain) gain.gain.setTargetAtTime(master / 768, ac.currentTime, 0.02);
   } else if (k.role < 4) { K[k.role] = Math.max(0, Math.min(100, K[k.role] + n * 4)); tell("knob", k.role, K[k.role]); show(KN[k.role] + " " + K[k.role]); }
-  else if (k.role === EN.SELECT) { nv = Math.max(4, Math.min(24, nv + n)); tell("voices", nv); show(""); }
+  else if (k.role === EN.SELECT) { nv = Math.max(4, Math.min(12, nv + n)); tell("voices", nv); show(""); }
+  else {                                                  // PRESETS: the swarm's sound, ALGORITHM: the keys'
+    const w = k.role === EN.ALGORITHM ? 1 : 0, m = view ? view.sounds(w) : 1;
+    SND[w] = ((SND[w] + n) % m + m) % m; tell("pick", w, SND[w]); show((w ? "keys: " : "swarm: ") + name(w));
+  }
 }
 function bindKnob(k) {
   let drag = null, wheel = 0;
@@ -291,7 +300,7 @@ function frame(t) {
   const p = view.picture(dt);
   g.putImageData(new ImageData(new Uint8ClampedArray(view.memory.buffer, p, 240 * 208 * 4), 240, 208), 0, 0);
   g.fillStyle = "#000"; g.fillRect(0, 208, 240, 32);
-  g.fillStyle = "#c6c6c6"; g.font = "12px sans-serif"; g.fillText(touched && t - touchedAt < 2000 ? touched : nv + " voices", 8, 229);
+  g.fillStyle = "#c6c6c6"; g.font = "12px sans-serif"; g.fillText(touched && t - touchedAt < 2500 ? touched : nv + " voices", 8, 229);
   lights();
 }
 const tall = matchMedia("(orientation: portrait) and (max-width: 700px)"), draw = () => build(tall.matches ? "tall" : "wide");

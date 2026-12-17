@@ -35,7 +35,9 @@ is the update mode, and the installer works from there.
 - **Play**: the swarm flies to your chord. A single note brings its fifth.
 - **Hold REC**: it tears loose and climbs. Let go and it drops on your chord.
 - **Press PLAY**: it goes to sleep. Any key wakes it.
-- **Four knobs**: swarm (how loud), wild (how loosely it holds to the chord), lights, bright.
+- **Sounds**: PRESETS picks the swarm's, ALGORITHM your own notes'. All of them are
+  [Overfall](https://github.com/delirioux/overfall)'s synths.
+- **Four knobs**: swarm (how loud), wild (how much it moves), lights, bright.
 - **MIDI notes** play it too, over USB and TRS.
 
 ## Build

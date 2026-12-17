@@ -3,9 +3,11 @@
 /* WakeSwarm on the FM-1: the keys into the swarm (in the audio interrupt, so a note waits for a block of sound and
  * never for a picture), the buttons and knobs, the picture onto the panel, and this test build's readout.
  *   keys play   REC held: loose and climbing, let go: down on the chord   PLAY: to sleep   OCT- OCT+: octave
- *   knobs 1..4: swarm, wild, lights, bright   SELECT: voices   PRESETS: the panel's clock */
+ *   knobs 1..4: swarm, wild, lights, bright   PRESETS: the swarm's sound   ALGORITHM: your own notes' sound
+ *   SELECT: voices   GLO: the panel's clock */
 #define WS_POOL __attribute__((section(".pool")))
 #define WS_RATE 44117.647f
+#define OFS_RAMCODE 1                                  /* the synths run from RAM (of_synth.c) */
 #include "ws_core.c"
 #include "ws_view.c"
 #include "ws_version.h"
@@ -44,9 +46,9 @@ static void ws_audio(int32_t *out, uint32_t n)         /* one block, in the audi
         midi_in_overflow = midi_usb_lost = 0;
         for (k = 0; k < WS_KEYV; k++) {
             uint32_t j;
-            for (j = 0; j < 27u && ws_sounding[j] != ws.k[k].note; j++)
+            for (j = 0; j < 27u && ws_sounding[j] != ws_ko[k].note; j++)
                 ;
-            if (j == 27u) ws.k[k].gate = 0;
+            if (j == 27u && ws_ko[k].active) ws_of_let_go(&ws_ko[k]);
         }
     }
     ws_tension((int)((btn >> panel.btn[B_REC]) & 1u));
@@ -69,8 +71,8 @@ static void ws_half_took(uint32_t ticks)               /* (audio.c, at the end o
 #define WS_ROWS 8u
 static uint16_t ws_strip[2][240u * WS_ROWS] WS_POOL;   /* one goes out (DMA) while the next is made */
 static uint8_t ws_was[WS_VH / WS_ROWS][2];             /* the words of each strip on the panel: from, to (none: 1, 0) */
-static const uint8_t WS_BAUD[4] = {4, 3, 2, 1};        /* 12, 15, 20, 30 MHz */
-static uint8_t ws_baud;
+static const uint8_t WS_BAUD[4] = {1, 2, 3, 4};        /* 30, 20, 15, 12 MHz */
+static uint8_t ws_baud;                                /* (30: clean on the FM-1 it was tried on; GLO steps down) */
 
 static void ws_show(void)
 {
@@ -122,10 +124,11 @@ static char *ws_str(char *p, const char *s)
     return p;
 }
 static uint32_t ws_lights(void) { return 40u + (uint32_t)ws.knob[WK_LIGHTS] * 440u / 100u; }
-static const uint8_t WS_MHZ[4] = {12, 15, 20, 30};
+static const uint8_t WS_MHZ[4] = {30, 20, 15, 12};
 
 static uint32_t ws_frames, ws_read_ms, ws_draw_us, ws_touch_ms, ws_peak_hold;
 static uint8_t ws_touch = 255;
+enum { WS_T_SOUND = WK_N, WS_T_KEYS };
 static void ws_readout(void)
 {
     static const char *const KN[WK_N] = {"swarm ", "wild ", "lights ", "bright "};
@@ -143,7 +146,11 @@ static void ws_readout(void)
     *p = 0;
     q = ws_num(q, (ws_frames * 1000u + dt / 2u) / dt), q = ws_str(q, " fps  draw ");
     q = ws_num(q, ws_draw_us / 1000u), q = ws_str(q, " ms  ");
-    if (ws_touch < WK_N && fm1_ms - ws_touch_ms < 2000u) {
+    if (ws_touch == WS_T_SOUND && fm1_ms - ws_touch_ms < 2500u) {
+        q = ws_str(b, "swarm: "), q = ws_str(q, WS_SWARM[ws.sound].name);
+    } else if (ws_touch == WS_T_KEYS && fm1_ms - ws_touch_ms < 2500u) {
+        q = ws_str(b, "keys: "), q = ws_str(q, WS_KEYS[ws.ksound].name);
+    } else if (ws_touch < WK_N && fm1_ms - ws_touch_ms < 2000u) {
         q = ws_str(q, KN[ws_touch]);
         q = ws_num(q, ws_touch == WK_LIGHTS ? ws_lights() : ws.knob[ws_touch]);
     } else {
@@ -168,6 +175,8 @@ static void ws_splash(void)
 static void ws_fw_init(void)
 {
     song.master_q12 = 2048;
+    lcd_sync();
+    fm1_lcd_baud(WS_BAUD[ws_baud]);
     ws_init();
     ws_view_init();
     for (uint32_t i = 0; i < WS_VH / WS_ROWS; i++) ws_was[i][0] = 1, ws_was[i][1] = 0;
@@ -197,16 +206,21 @@ static void ws_input(void)
             v = (int32_t)ws.nv + s;
             ws.nv = (uint32_t)(v < 4 ? 4 : v > (int32_t)WS_MAXV ? (int32_t)WS_MAXV : v);
         }
-        if (k == EN_PRESET) {
-            v = (int32_t)ws_baud + (s > 0 ? 1 : -1);
-            ws_baud = (uint8_t)(v < 0 ? 0 : v > 3 ? 3 : v);
-            lcd_sync();
-            fm1_lcd_baud(WS_BAUD[ws_baud]);
-        }
-        if (k == EN_ALGO) {                            /* (the longest half and the late ones from here) */
+        if (k == EN_PRESET || k == EN_ALGO) {          /* (max and late: of this sound from here) */
+            uint32_t sw = k == EN_PRESET, n = sw ? WS_NSWARM : WS_NKEYS, at = sw ? ws.sound : ws.ksound;
+            at = (at + n + (s > 0 ? 1u : n - 1u)) % n;
+            if (sw) ws.sound = (uint8_t)at;
+            else ws.ksound = (uint8_t)at;
+            ws_touch = sw ? WS_T_SOUND : WS_T_KEYS;
+            ws_touch_ms = fm1_ms;
             ws_peak_hold = 0;
             miss_count = 0;
         }
+    }
+    if ((btn >> panel.btn[B_GLO]) & 1u) {
+        ws_baud = (uint8_t)((ws_baud + 1u) % 4u);
+        lcd_sync();
+        fm1_lcd_baud(WS_BAUD[ws_baud]);
     }
     ch = fm1_in.notes ^ ws_shown;
     for (k = 0; ch && k < 27u; k++)

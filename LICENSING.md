@@ -11,8 +11,7 @@ Overfall FM is a fork of [Sardine](https://github.com/delirioux/sardine), itself
 [Felucca](https://github.com/hugelton/Felucca): GPL-3.0-only, as they are. Its own files (`firmware/src/sa_*`,
 `tests/sa_*`, `tools/sa_*`, `web/sa_*`, `web/overfall-fm_installer.html`, `web/emu/sa_*`, `docs/`,
 `assets/logo.*`) are Copyright (C) 2026 delirioux, GPL-3.0-only; the maths (`tuna_libm.c`, `tuna_sys.h`) are Tuna's.
-The piano in `assets/samples-cc0/PIANO/` (VCSL's Kawai grand, CC0 1.0, made bright by `tools/si_piano.py`) stays CC0
-too (see `assets/samples-cc0/ATTRIBUTION.txt`). Everything else is Felucca's, as Felucca licenses it:
+Everything else is Felucca's, as Felucca licenses it:
 
 ## Felucca licensing
 
@@ -27,27 +26,13 @@ Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
 
 Every file in this tree that carries an `SPDX-License-Identifier: GPL-3.0-only` header:
 
-- the firmware: `firmware/` (app, update loader, `firmware/hal/`; not `firmware/engines/`, MIT, nor `firmware/bsp/`, MPL-2.0: below)
-- the build script and tools: `build.sh`, `tools/` (not `tools/gen_waves.py`, the Hügelton Sample Pack: CC0 1.0, below)
+- the firmware: `firmware/` (app, update loader, `firmware/hal/`; not `firmware/bsp/`, MPL-2.0: below)
+- the build script and tools: `build.sh`, `tools/`
 - the web pages (installer, the browser emulator `web/emu/`) and their tests: `web/` (not the Fukiai and DotGothic16 fonts, below)
 - the host tests: `tests/`
 
-Three source files are ports and keep the licence of their originals:
-`firmware/src/phys_dsp.c` (DaisySP, MIT), `firmware/src/phys_symp.c` (Rings, MIT),
-and `firmware/src/fm6_core.c` (msfa, Apache-2.0). The firmware built with them is GPL-3.0-only as a whole.
-
-Six engines and the code they share are under the MIT licence, not the GPL. They are
-Hügelton Instruments' own work and live in their own repository, Felucca-Engines
-(<https://github.com/hugelton/Felucca-Engines>), included here as the git submodule
-`firmware/engines/`: the ANALOG, LOFI, TRIO, WHEEL, NOISE and PHASE engines (`eng_analog.c`,
-`eng_lofi.c`, `eng_trio.c`, `eng_wheel.c`, `eng_noise.c`, `eng_phase.c`), the engine interface
-(`felucca_engine.h`), the shared DSP helpers (`dsp.c`) and the generator of their tables
-(`SPDX-License-Identifier: MIT`, `firmware/engines/LICENSE`, also
-`LICENSES/MIT-Felucca-Engines.txt`). The firmware built with them is GPL-3.0-only as a whole.
-Felucca's complete source includes that submodule: clone with `--recurse-submodules`, and
-give it along with the rest when you share the source. Each release also offers
-`felucca-X.Y.Z-source.tar.gz`, the whole source with the submodule's files in it (GitHub's
-own source archives leave the submodule empty).
+Felucca's sound engines (Felucca-Engines, MIT, and the DaisySP, Rings and msfa ports) are no longer part of this firmware. Some of
+the sounds in `firmware/src/of_sounds_port.inc` are settings taken over from theirs, so their licences stay in `LICENSES/`.
 
 The hardware layer (the chip: clock, interrupts, guards, flash, USB, the update entry, the second core, the boot
 entry and libc; and the FM-1's board code: keys, LEDs, audio, display, ADC) is felucca-bsp
@@ -55,10 +40,8 @@ entry and libc; and the FM-1's board code: keys, LEDs, audio, display, ADC) is f
 Public License 2.0 (`SPDX-License-Identifier: MPL-2.0`, `firmware/bsp/LICENSE`, also
 `LICENSES/MPL-2.0-felucca-bsp.txt`; its authors and origins in `firmware/bsp/NOTICE`). Felucca builds
 `firmware/bsp/chip/` and `firmware/bsp/boards/fm1/` with its own code; `firmware/hal/fm1_uart.h` (GPL-3.0-only) is
-Felucca's own and is used instead of the BSP's. AFTERTOUCH's key readings, `firmware/src/keytouch.{c,h}`, are
-MPL-2.0 too: a port of charlesvestal's fm1-base (<https://github.com/charlesvestal/fm1-base>, `lib/sense.c`,
-`lib/touch.c`, MPL-2.0). The firmware built with them is GPL-3.0-only as a whole; the MPL files stay MPL-2.0, and
-their source is part of Felucca's complete source as the engines' is.
+Felucca's own and is used instead of the BSP's. The firmware built with them is GPL-3.0-only as a whole; the MPL files stay MPL-2.0, and
+their source is part of the complete source.
 
 You may use, study, change and share Felucca under the GPL. If you distribute Felucca, or
 firmware derived from it, you must also give your recipients its complete corresponding
@@ -74,8 +57,6 @@ All by Hügelton Instruments (Leo Kuroshita), in this tree:
 | The DRUM voices and kit | GPL-3.0-only | `firmware/src/drum_voice.c`, `firmware/src/eng_drum.c` |
 | The Hügelton Sample Pack: Felucca's drum sounds, made by `tools/gen_waves.py`, from which the SLICE engine's BREAK is built; the script and the sounds it makes | CC0 1.0 (<https://creativecommons.org/publicdomain/zero/1.0/>) | `tools/gen_waves.py` |
 | The controls picture | GPL-3.0-only | `docs/controls.jpg` |
-| The Fukiai icon font (<https://github.com/hugelton/Fukiai>): the firmware's icons (rasterised at build time by `tools/gen_aa_icons.py`) | MIT | `web/fukiai.ttf`, `LICENSES/MIT-Fukiai.txt`, `web/FUKIAI-LICENSE.txt` |
-| The ANALOG, LOFI, TRIO, WHEEL, NOISE and PHASE engines, the engine interface and the shared DSP helpers: Felucca-Engines (<https://github.com/hugelton/Felucca-Engines>) | MIT | `firmware/engines/`, `LICENSES/MIT-Felucca-Engines.txt` |
 
 ## Third-party material
 
@@ -127,8 +108,7 @@ never uploaded or redistributed.
 
 ## Contributions
 
-Contributions are welcome under GPL-3.0-only. Changes to the six engines and the code they
-share (`firmware/engines/`) go to the Felucca-Engines repository, under the MIT licence.
+Contributions are welcome under GPL-3.0-only.
 
 ## Trademarks
 

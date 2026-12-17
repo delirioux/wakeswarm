@@ -5,7 +5,7 @@
  * the mapping is a table with a best guess, overridable by HARDWARE CALIBRATION
  * (hold OCT- and OCT+ while powering on): FELUCCA asks for each label in turn.
  * The learned table lives in .noinit and, with FELUCCA_FLASH, in flash with
- * the settings (project.c); read it back with `fm1t memr` to bake it in. */
+ * the settings (settings.c); read it back with `fm1t memr` to bake it in. */
 enum { B_FX, B_SCL, B_ENV, B_LFO, B_EDIT, B_GLO, B_HOME, B_SAVE, B_ARP, B_SEQ, B_PLAY, B_REC,
        B_OCTDN, B_OCTUP, NB };
 enum { EN_SELECT, EN_ALGO, EN_PRESET, EN_K1, EN_K2, EN_K3, EN_K4, NE };
@@ -47,65 +47,7 @@ static void panel_init(void)                     /* also after a flash load: ids
 }
 
 /* steps of a role, + = clockwise */
-static uint8_t panel_moved;                     /* a knob turned since ui.c scr_input last looked (SCREEN OFF) */
 static int32_t panel_enc(uint32_t role)
 {
-    int32_t s = fm1_enc_take(panel.enc[role]) * panel.dir[role];
-    if (s)
-        panel_moved = 1;
-    return s;
-}
-
-/* Keep the retained settings layout fixed. palette: the index into UI_PALETTES (SET3 held an index
- * into the 20 palettes of earlier firmware) */
-#define SETTINGS_MAGIC 0x53455434u              /* "SET4" */
-#define SETTINGS_MAGIC_OLD 0x53455433u          /* "SET3" */
-struct { uint32_t magic, palette, lowcut, zoom; } settings __attribute__((section(".noinit")));
-
-static void settings_save(void);              /* project.c: flash copy (FELUCCA_FLASH) */
-
-/* HOLD (menu): how long a button is held before its layer opens (ui_input.c). Saved in the settings record's
- * retired bold field as HOLD_TAG | index; any other value there (0 or 1 from older firmware) is the default */
-#define HOLD_TAG 0x484C4400u
-#define HOLD_DEF 1u
-static const uint16_t HOLD_MS[4] = {300, 400, 500, 600};
-static uint8_t settings_hold = HOLD_DEF;
-static uint32_t hold_from_stored(uint32_t v) { return (v & ~3u) == HOLD_TAG ? v & 3u : HOLD_DEF; }
-static uint32_t hold_to_stored(uint32_t old, uint32_t i)
-{
-    return i % 4u != HOLD_DEF ? HOLD_TAG | (i & 3u) : old > 1u ? 0u : old;
-}
-
-/* LEDS (menu): OFF, DIM LO, DIM HI, INV. DIM HI (the default), the idle buttons and keys glow dim (~1/30) and the
- * active ones are lit (#35); DIM LO the same, darker (~1/60, bsp/boards/fm1/fm1_input.h FM1_LED_DIM_LO_NS); OFF no glow,
- * the active ones lit (as 1.0); INV the idle ones lit and the active ones dark, as the stock firmware (ui_input.c
- * ui_leds). Saved in the settings record's retired zoom field as LEDS_TAG | mode, the modes append-only: DIM 0
- * (now DIM HI) and INV 1 keep their values, OFF 2 and DIM LO 3 are new; any other value there (0 or 1 from older
- * firmware) is DIM HI. LEDS_MENU: the menu's order, darkest first */
-#define LEDS_TAG 0x4C454400u                    /* "LED" */
-enum { LEDS_DIM, LEDS_INV, LEDS_OFF, LEDS_DIM_LO, LEDS_COUNT };
-static const uint8_t LEDS_MENU[LEDS_COUNT] = {LEDS_OFF, LEDS_DIM_LO, LEDS_DIM, LEDS_INV};
-static const char *const LEDS_NAME[LEDS_COUNT] = {"DIM HI", "INV", "OFF", "DIM LO"};
-static uint8_t settings_leds = LEDS_DIM;
-static uint32_t leds_from_stored(uint32_t v) { return (v & ~3u) == LEDS_TAG && (v & 3u) < LEDS_COUNT ? v & 3u : LEDS_DIM; }
-static uint32_t leds_to_stored(uint32_t old, uint32_t m)
-{
-    return m != LEDS_DIM && m < LEDS_COUNT ? LEDS_TAG | m : old > 1u ? 0u : old;
-}
-
-static void palette_apply(void);               /* (ui.c: the palette in use, CUSTOM or a built-in one) */
-static void settings_init(void)
-{
-    if (settings.magic == SETTINGS_MAGIC_OLD && settings.palette < 20u) {
-        settings.magic = SETTINGS_MAGIC;
-        settings.palette = palette_from_stored(settings.palette);
-    }
-    if (settings.magic != SETTINGS_MAGIC || settings.palette >= NPALETTES) {
-        settings.magic = SETTINGS_MAGIC;
-        settings.palette = UI_SHOAL_INDEX;    /* Overfall FM: OVERFALL, its own */
-        settings.lowcut = 0;
-        settings.zoom = 0;                     /* (retired: the LEDS setting, settings_persist.c) */
-    }
-    palette_apply();
-    fx_lowcut = (uint8_t)(settings.lowcut % 3u);
+    return fm1_enc_take(panel.enc[role]) * panel.dir[role];
 }

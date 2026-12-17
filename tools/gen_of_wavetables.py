@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Overfall's wavetables for the OVERFALL engine (sa_ofsynth.c): eight tables of eight frames, made by adding harmonics
+"""Overfall's wavetables for Overfall's synths (of_synth.c): eight tables of eight frames, made by adding harmonics
 as Overfall's wt_init makes them at start (github.com/delirioux/overfall, of_engines.h wt_amp), here once at build
 time into flash as int16: 256 samples a frame, two band limits (64 and 16 harmonics; Overfall has a third, 4, for the
 top octaves: here the 16 ones play there). The sine, 2^x and the rest are the VIBE FM SDK's (Apache-2.0), as Overfall.

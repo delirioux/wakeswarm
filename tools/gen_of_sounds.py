@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Overfall's sounds for Overfall FM: the built-in ones (of_synth.h PRESET), the SOUND page's hundred (of_design.h DSN)
 and the made library (of_lib.h lib_init: mood x part x kind), taken from an Overfall checkout as they are, written to
-firmware/src/sa_ofsounds.inc for the OVERFALL engine (sa_ofsynth.c) and the sound list (sa_sounds.h).
+firmware/src/of_sounds.inc for Overfall's synths (of_synth.c) and the sound list (sa_sounds.h).
 
   tools/gen_of_sounds.py [OVERFALL_DIR]        default: ../overfall (github.com/delirioux/overfall)
 
@@ -18,7 +18,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OF = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ROOT.parent / "overfall") / "overfall"
-OUT = ROOT / "firmware" / "src" / "sa_ofsounds.inc"
+OUT = ROOT / "firmware" / "src" / "of_sounds.inc"
 
 
 def block(text, start, end="\n};"):

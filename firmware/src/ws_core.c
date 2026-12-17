@@ -1,51 +1,95 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 delirioux */
 /* WakeSwarm: the swarm's sound. Plain C without hardware access (tests/ws_test.c runs it on a computer).
- * Voices of two detuned saws each rest on a spread of pitches and glide to the nearest note of the chord held; one
- * low-pass, a small reverb. The player's own notes sound on up to four voices beside them.
- * Integer only in the render; every buffer fixed, nothing allocated. ws_render runs in the audio interrupt, the rest
- * of the interface is single words written by one side. */
+ * Every voice is one of Overfall's synths (of_synth.c). The swarm's voices each rest on a spread of pitches; one sounds for a
+ * while on the note of the chord nearest to it, lets go, and comes back later, so the swarm breathes. A new chord: those
+ * that sound glide to it. The player's own notes are up to five voices beside them, with a sound of their own.
+ * Every buffer fixed, nothing allocated. ws_render runs in the audio interrupt, the rest of the interface is single words
+ * written by one side. */
 #include <stdint.h>
+#include "of_synth.c"
 
-#define WS_MAXV 24u
-#define WS_KEYV 4u
+#define WS_MAXV 12u
+#define WS_KEYV 5u
 #define WS_Q 65536                       /* a semitone */
 #define WS_STEP 169u                     /* blocks of 32 samples in a sixteenth at 122 BPM */
 #define WS_IDLE_BLOCKS 165441u           /* two minutes without a key */
 #define WS_DOZE_BLOCKS 68934u            /* then 50 s of falling asleep */
 #define WS_CUT_BLOCKS 5515u              /* PLAY: the same in 4 s */
+#define WS_FADE 10u                      /* blocks a voice with the sound before this one fades out in */
 
 enum { WK_SWARM, WK_WILD, WK_LIGHTS, WK_BRIGHT, WK_N };
 
-typedef struct { uint32_t ph[2]; int32_t cur, tgt, base, glide, det; uint16_t wait; int16_t pl, pr; } ws_voice;
-typedef struct { uint32_t ph[2], age; int32_t pitch, env, lp1, lp2, bright; uint8_t note, gate, on; } ws_key;
+/* of_synth.c runs from RAM, out of reach of a direct call from the flash: through a pointer the compiler cannot see through */
+static __typeof__(&ofs_start) volatile ws_of_start = ofs_start;
+static __typeof__(&ofs_let_go) volatile ws_of_let_go = ofs_let_go;
+static __typeof__(&ofs_run) volatile ws_of_run = ofs_run;
+static __typeof__(&ofs_tick) volatile ws_of_tick = ofs_tick;
+
+/* ---- the sounds offered, Overfall's by name: the swarm's (slow ones that swell, then short ones that fall like rain), and
+ * those for the keys ---- */
+typedef struct { const char *name; uint8_t rain; } ws_sound;
+static const ws_sound WS_SWARM[] = {
+    {"WARM BLANKET", 0}, {"SILK STRINGS", 0}, {"VELVET HUM", 0}, {"REEL CHOIR", 0}, {"CANDLELIGHT", 0}, {"REEL STRINGS", 0},
+    {"BREATH", 0}, {"JUNO PAD", 0}, {"REEL FLUTE", 0}, {"CHOIR", 0}, {"MORNING MIST", 0}, {"DREAMY PAD TAPE", 0},
+    {"CLOUD PAD", 0}, {"HONEY PAD", 0}, {"WIND CHOIR", 0}, {"DEEP CALM", 0}, {"WARM PAD GLASS", 0}, {"LATE NIGHT", 0},
+    {"NYLON", 1}, {"HARP", 1}, {"TINE PIANO", 1}, {"WARM PLUCK SAW", 1}, {"MARIMBA", 1}, {"WARM KEYS TAPE", 1},
+    {"DREAMY PLUCK PLUCKED", 1}, {"SATIN KEYS", 1}};
+static const ws_sound WS_KEYS[] = {
+    {"TINE PIANO", 0}, {"WARM KEYS", 0}, {"SATIN KEYS", 0}, {"REEL FLUTE", 0}, {"SOFT LEAD", 0}, {"NYLON", 0}, {"BUTTER LEAD", 0},
+    {"GRAND PIANO", 0}, {"DX ELECTRIC", 0}, {"WOODEN FLUTE", 0}, {"REEL BRASS", 0}, {"HARP", 0}, {"CREAMY SAW", 0}, {"CLARINET", 0},
+    {"WARM PLUCK SAW", 0}, {"POLY STAB", 0}, {"GOSPEL ORGAN", 0}, {"DREAMY KEYS TAPE", 0}, {"SOFT SQUARE", 0}, {"MARIMBA", 0}};
+#define WS_NSWARM (sizeof WS_SWARM / sizeof WS_SWARM[0])
+#define WS_NKEYS (sizeof WS_KEYS / sizeof WS_KEYS[0])
+#define OFS(n, ...) n,
+#define OFSX(n, ...) n,
+static const char *const WS_OF_NAME[] = {
+#include "of_sounds.inc"
+#include "of_sounds_port.inc"
+};
+#undef OFS
+#undef OFSX
+_Static_assert(sizeof WS_OF_NAME / sizeof WS_OF_NAME[0] == sizeof OFS_PATCH / sizeof OFS_PATCH[0], "a name a sound");
+static int32_t ws_find(const char *s)
+{
+    uint32_t i, k;
+    for (i = 0; i < (uint32_t)OFS_NPATCH; i++) {
+        for (k = 0; s[k] && s[k] == WS_OF_NAME[i][k]; k++)
+            ;
+        if (s[k] == WS_OF_NAME[i][k]) return (int32_t)i;
+    }
+    return -1;
+}
+
+typedef struct { int32_t cur, tgt, base, glide, det; uint32_t life; uint16_t wait; uint8_t fade; float gl, gr; } ws_voice;
 
 static struct {
     ws_voice v[WS_MAXV];
-    ws_key k[WS_KEYV];
-    uint32_t inc[258];                   /* phase steps over one octave (notes 120 .. 132), 256 parts */
-    uint32_t rng, held, age;
+    uint8_t kfade[WS_KEYV];
+    uint32_t rng;
     uint32_t quiet, step;                /* blocks since a key was down (stops counting at the limit); to the next stir */
     uint32_t doze, doze_len;             /* blocks into falling asleep; 0 = awake */
-    int32_t low_l, band_l, low_r, band_r, amp, cut, climb;
+    int32_t climb;
+    float amp, bright;                   /* the swarm's level and Overfall's BRIGHT, smoothed */
     uint16_t pcs;                        /* the chord's pitch classes, bit 0 = C */
+    uint8_t root;                        /* the lowest one's */
     uint8_t asleep, tense;
     uint16_t recent[6];                  /* the last notes pressed, newest first: note + 1 */
-    uint32_t rpos[4];
-    int32_t rlp[4];
     volatile uint32_t woke;              /* counts: the picture's bursts (wraps; only differences are read) */
-    volatile uint32_t nv;                /* voices, 4 .. 24 */
+    volatile uint32_t nv;                /* voices, 4 .. 12 */
     uint32_t nv_was;
     volatile uint8_t knob[WK_N];         /* 0 .. 100 */
+    volatile uint8_t sound, ksound;      /* WS_SWARM's, WS_KEYS' */
+    int16_t pid[WS_NSWARM], kpid[WS_NKEYS];
+    uint32_t rpos[8];
+    int32_t rlp[4];
 } ws;
+static ofs_voice_t ws_vo[WS_MAXV] WS_POOL, ws_ko[WS_KEYV] WS_POOL;
 
-#define WS_R0 1499u
-#define WS_R1 1877u
-#define WS_R2 2269u
-#define WS_R3 2593u
-static int16_t ws_rv[WS_R0 + WS_R1 + WS_R2 + WS_R3] WS_POOL;
-static const uint16_t WS_RLEN[4] = {WS_R0, WS_R1, WS_R2, WS_R3};
-static const uint16_t WS_ROFS[4] = {0, WS_R0, WS_R0 + WS_R1, WS_R0 + WS_R1 + WS_R2};
+/* the room: four short all-passes blur what goes in, four long lines carry it round */
+static const uint16_t WS_RLEN[8] = {3001, 3593, 4211, 4801, 149, 211, 379, 463};
+static const uint16_t WS_ROFS[8] = {0, 3001, 6594, 10805, 15606, 15755, 15966, 16345};
+static int32_t ws_rv[16808] WS_POOL;     /* Q4 */
 
 static uint32_t ws_rand(void)
 {
@@ -57,22 +101,6 @@ static uint32_t ws_rand(void)
 }
 static int32_t ws_clamp(int32_t x, int32_t lo, int32_t hi) { return x < lo ? lo : x > hi ? hi : x; }
 
-/* pitch (note x 65536) to a phase step */
-static uint32_t ws_inc(int32_t p)
-{
-    uint32_t o = 0, i, f, a;
-    p = ws_clamp(p, 12 * WS_Q, 131 * WS_Q);
-    while (p < 120 * WS_Q) {
-        p += 12 * WS_Q;
-        o++;
-    }
-    p -= 120 * WS_Q;
-    i = (uint32_t)p / 3072u;             /* 12 x 65536 / 256 */
-    f = (uint32_t)p % 3072u;
-    a = ws.inc[i];
-    return (a + (ws.inc[i + 1u] - a) / 3072u * f) >> o;
-}
-
 static void ws_spread(uint32_t n)        /* the voices' resting pitches, MIDI 41 .. 86, whatever their number */
 {
     uint32_t i;
@@ -81,14 +109,26 @@ static void ws_spread(uint32_t n)        /* the voices' resting pitches, MIDI 41
         ws.v[i].base = 41 * WS_Q + (int32_t)(i % n) * (45 * WS_Q / (int32_t)(n - 1u));
 }
 
-static int32_t ws_near(int32_t base)     /* the chord's note nearest to a resting pitch */
+static int32_t ws_near(int32_t base, uint32_t pcs)     /* the note of those nearest to a resting pitch */
 {
     int32_t b = (base + WS_Q / 2) / WS_Q, d;
+    if (b < 48) pcs = 1u << ws.root;     /* (down there the chord's lowest alone: no mud) */
     for (d = 0; d < 12; d++) {
-        if ((ws.pcs >> ((b + d) % 12)) & 1u) return b + d;
-        if ((ws.pcs >> ((b - d + 120) % 12)) & 1u) return b - d;
+        if ((pcs >> ((b + d) % 12)) & 1u) return b + d;
+        if ((pcs >> ((b - d + 120) % 12)) & 1u) return b - d;
     }
     return b;
+}
+/* the chord with a fifth on each of its notes, where that is no neighbour of one: C major brings a D, C minor a B flat. Wild,
+ * and still in tune */
+static uint32_t ws_wide(void)
+{
+    uint32_t i, w = ws.pcs;
+    for (i = 0; i < 12u; i++) {
+        uint32_t c = (i + 7u) % 12u;
+        if (((ws.pcs >> i) & 1u) && !((ws.pcs >> ((c + 1u) % 12u)) & 1u) && !((ws.pcs >> ((c + 11u) % 12u)) & 1u)) w |= 1u << c;
+    }
+    return w;
 }
 
 static int32_t ws_wild(void)             /* 0 .. 256: how loose the swarm is */
@@ -108,17 +148,17 @@ static void ws_land(int32_t glide)       /* everyone to the chord, not quite tog
 {
     uint32_t i;
     for (i = 0; i < WS_MAXV; i++)
-        ws_aim(i, ws_near(ws.v[i].base) * WS_Q, glide, ws_rand() % 90u);
+        ws_aim(i, ws_near(ws.v[i].base, ws.pcs) * WS_Q, glide, ws_rand() % 90u);
 }
-static void ws_stir(void)                /* some of them stray from it */
+static void ws_stir(void)                /* some of them move to another note of it, the wilder the more and the further */
 {
     int32_t w = ws_wild();
-    uint32_t i;
-    if (w < 40 || ws.asleep) return;
+    uint32_t i, wide = ws_wide();
+    if (ws.asleep || w < 10) return;
     for (i = 0; i < WS_MAXV; i++)
-        if (ws_rand() % 100u < 35u) {
-            int32_t off = (int32_t)(ws_rand() % (18u * 256u)) - 9 * 256;      /* +-9 semitones, /256 */
-            ws_aim(i, ws_near(ws.v[i].base) * WS_Q + off * w + ws.climb, 100, 0);
+        if ((int32_t)(ws_rand() % 1024u) < w) {
+            int32_t off = ((int32_t)(ws_rand() % 25u) - 12) * WS_Q / 256 * w, b = ws_clamp(ws.v[i].base + off, 40 * WS_Q, 91 * WS_Q);
+            ws_aim(i, ws_near(b, w > 90 ? wide : ws.pcs) * WS_Q, 60 + w / 2, 0);
         }
 }
 
@@ -132,18 +172,19 @@ static void ws_wake(void)
 
 static void ws_chord(void)               /* from the keys held, else the last ones pressed */
 {
-    uint32_t i, n = 0;
+    uint32_t i, n = 0, low = 0;
     uint16_t pcs = 0;
     for (i = 0; i < 6u && n < 4u; i++) {
         uint32_t c = ws.recent[i] ? (ws.recent[i] - 1u) % 12u : 12u;
         uint32_t side = c < 12u ? (1u << ((c + 1u) % 12u)) | (1u << ((c + 11u) % 12u)) : 0u;
         if (c > 11u || ((pcs >> c) & 1u) || (pcs & side)) continue;           /* no two neighbours in one chord */
         pcs |= (uint16_t)(1u << c);
+        if (!low || ws.recent[i] < low) low = ws.recent[i];
         n++;
     }
     if (n == 1u)                                                               /* a single note: with its fifth */
         pcs |= (uint16_t)(1u << ((ws.recent[0] - 1u + 7u) % 12u));
-    if (pcs) ws.pcs = pcs;
+    if (pcs) ws.pcs = pcs, ws.root = (uint8_t)((low - 1u) % 12u);
 }
 
 static void ws_note(uint32_t note, int on)
@@ -151,7 +192,7 @@ static void ws_note(uint32_t note, int on)
     uint32_t i, best = 0;
     if (!on) {
         for (i = 0; i < WS_KEYV; i++)
-            if (ws.k[i].gate && ws.k[i].note == note) ws.k[i].gate = 0;
+            if (ws_ko[i].active && ws_ko[i].held && ws_ko[i].note == note) ws_of_let_go(&ws_ko[i]);
         return;
     }
     ws_wake();
@@ -159,19 +200,16 @@ static void ws_note(uint32_t note, int on)
     ws.recent[0] = (uint16_t)(note + 1u);
     ws_chord();
     if (!ws.tense) ws_land(110);
-    for (i = 0; i < WS_KEYV; i++) {                                            /* a free voice, else the oldest */
-        if (!ws.k[i].on) { best = i; break; }
-        if ((int32_t)(ws.k[i].age - ws.k[best].age) < 0) best = i;
-    }
-    {
-        ws_key *k = &ws.k[best];
-        if (!k->on) k->env = k->lp1 = k->lp2 = 0;
-        k->note = (uint8_t)note;
-        k->pitch = (int32_t)note * WS_Q;
-        k->bright = 32767;
-        k->gate = k->on = 1;
-        k->age = ws.age++;
-    }
+    for (i = 0; i < WS_KEYV; i++)                                              /* the same note's voice, a free one, the oldest */
+        if (ws_ko[i].active && ws_ko[i].note == note) { best = i; goto got; }
+    for (i = 0; i < WS_KEYV; i++)
+        if (!ws_ko[i].active) { best = i; goto got; }
+    for (i = 0; i < WS_KEYV; i++)
+        if (ws_ko[i].held < ws_ko[best].held ||
+            (ws_ko[i].held == ws_ko[best].held && (int32_t)(ws_ko[i].age - ws_ko[best].age) < 0)) best = i;
+got:
+    ws.kfade[best] = 0;
+    ws_of_start(&ws_ko[best], ws.kpid[ws.ksound], (int)note, 92, 1);
 }
 
 static void ws_tension(int on)           /* REC held: loose and climbing; let go: down on the chord at once */
@@ -179,7 +217,6 @@ static void ws_tension(int on)           /* REC held: loose and climbing; let go
     if (on == ws.tense) return;
     ws_wake();
     ws.tense = (uint8_t)on;
-    ws.climb = 0;
     if (!on) {
         ws.woke++;
         ws_land(215);
@@ -195,47 +232,44 @@ static void ws_sleep(void)               /* PLAY: to sleep in a few seconds */
 static void ws_init(void)
 {
     uint32_t i;
-    float f = 8372.018f / WS_RATE * 4294967296.0f;
-    for (i = 0; i < 258u; i++) {
-        ws.inc[i] = (uint32_t)f;
-        f *= 1.0027112750502025f;
-    }
     ws.rng = 0x2F6E2B1u;
     ws.pcs = (1u << 0) | (1u << 3) | (1u << 7);
     ws.asleep = 1;
     ws.nv = 8;
-    ws.knob[WK_SWARM] = 70;
-    ws.knob[WK_WILD] = 10;
+    ws.knob[WK_SWARM] = 60;
+    ws.knob[WK_WILD] = 20;
     ws.knob[WK_LIGHTS] = 50;
-    ws.knob[WK_BRIGHT] = 55;
+    ws.knob[WK_BRIGHT] = 50;
+    ws.bright = 0.5f;
+    ofs_half[0] = 1;                                                            /* (the swarm at half rate: half the work) */
+    for (i = 0; i < WS_NSWARM; i++) ws.pid[i] = (int16_t)ws_find(WS_SWARM[i].name);
+    for (i = 0; i < WS_NKEYS; i++) ws.kpid[i] = (int16_t)ws_find(WS_KEYS[i].name);
     ws_spread(8);
     for (i = 0; i < WS_MAXV; i++) {
         ws_voice *v = &ws.v[i];
-        int32_t pan = (int32_t)((i * 5u) % 8u) * 3276 + 4915;                  /* .15 .. .85, neighbours apart */
+        float pan = 0.2f + 0.6f * (float)((i * 5u) % 8u) / 7.0f;                /* neighbours apart */
         v->cur = v->tgt = v->base;
         v->glide = 100;
-        v->det = 4600 + (int32_t)(ws_rand() % 2600u);
-        v->ph[0] = ws_rand();
-        v->ph[1] = ws_rand();
-        v->pl = (int16_t)(32767 - pan);
-        v->pr = (int16_t)pan;
+        v->gl = 1.0f - pan;
+        v->gr = pan;
     }
 }
 
-static inline __attribute__((always_inline)) int32_t ws_saw(uint32_t ph, uint32_t inc)     /* a saw, its corner rounded (polyBLEP), +-16384 */
+static float ws_clampf(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
+static int32_t ws_int(float x) { return (int32_t)ws_clampf(x, -120000.0f, 120000.0f); }
+static float ws_hz(float note)           /* (of_synth.c's vd_mtof, for code outside its RAM) */
 {
-    int32_t x = (int32_t)(ph >> 17) - 16384, t;
-    uint32_t d = inc >> 14;
-    if (!d) return x;
-    if (ph < inc) {
-        t = 16384 - (int32_t)(ph / d);
-        if (t > 0) x += (t * t) >> 14;
-    } else if (ph > 0u - inc) {
-        t = 16384 - (int32_t)((0u - ph) / d);
-        if (t > 0) x -= (t * t) >> 14;
-    }
-    return x;
+    float x = (note - 69.0f) * (1.0f / 12.0f), f;
+    int32_t i;
+    union { float f; uint32_t i; } b;
+    x = ws_clampf(x, -7.0f, 5.0f);
+    i = (int32_t)(x + 8.0f) - 8;
+    f = x - (float)i;
+    b.i = (uint32_t)(i + 127) << 23;
+    return 440.0f * b.f * (1.0f + f * (0.6931472f + f * (0.2402265f + f * (0.0555041f + f * (0.0096181f + f * 0.0013334f)))));
 }
+/* the swarm's level by its number, 4 .. 12 */
+static const float WS_NORM[9] = {31100, 27800, 25400, 23500, 22000, 20700, 19700, 18800, 18000};
 
 static int32_t ws_soft(int32_t x)        /* round the peaks off: +-32767 */
 {
@@ -248,19 +282,37 @@ static int32_t ws_soft(int32_t x)        /* round the peaks off: +-32767 */
     return x < 0 ? -a : a;
 }
 
+/* one of the swarm's voices: when it comes, how long it stays, when it goes */
+static void ws_live(ofs_voice_t *o, ws_voice *v, uint32_t rain)
+{
+    uint32_t w = (uint32_t)ws_wild();
+    int moved = rain && !v->wait && v->cur != v->tgt;                          /* (rain falls on a new note, never slides) */
+    if (v->life) v->life--;
+    if (!moved) {
+        if (o->active && o->held && !v->life) {
+            ws_of_let_go(o);
+            v->life = rain ? 90u + ws_rand() % (2400u - 6u * w) : 500u + ws_rand() % 1800u;         /* the pause after it */
+        }
+        if (v->life || (o->active && !rain)) return;                            /* (a pad's tail runs out first) */
+    }
+    v->cur = v->tgt;
+    v->det = (int32_t)(ws_rand() % 10000u) - 5000;                             /* +-8 cents */
+    ws_of_start(o, ws.pid[ws.sound], (int)(v->cur / WS_Q), 60 + (int)(ws_rand() % 40u), 0);
+    v->life = rain ? 200u + ws_rand() % 500u : 2200u + ws_rand() % 5200u;       /* 1.6 to 5.4 s, or short */
+}
+
 /* out: n (at most 32) stereo frames, Q15; master: the MASTER knob, Q12 */
 static void ws_render(int32_t *out, uint32_t n, int32_t master)
 {
-    int32_t l[32], r[32], kb[32], want, amp0, cut0, sink = 0, level = 256;
-    uint32_t i, s, nv = ws.nv, held = 0;
-    static const int16_t NORM[7] = {32767, 23170, 18918, 16384, 14654, 13377, 12385};   /* 1/sqrt(voices / 4) */
-    for (i = 0; i < n; i++) l[i] = r[i] = kb[i] = 0;
-
+    float l[32], r[32], kb[32], y[32], want, amp0, damp, sinkf, level = 1.0f;
+    int32_t sink = 0;
+    uint32_t i, s, nv = ws.nv, held = 0, rain = WS_SWARM[ws.sound].rain;
+    for (i = 0; i < n; i++) l[i] = r[i] = kb[i] = 0.0f;
     if (nv != ws.nv_was) {
         ws_spread(nv);
         ws_land(110);
     }
-    for (i = 0; i < WS_KEYV; i++) held |= ws.k[i].gate;
+    for (i = 0; i < WS_KEYV; i++) held |= ws_ko[i].active && ws_ko[i].held;
     if (held || ws.tense) ws.quiet = 0;
     else if (!ws.asleep && !ws.doze && ++ws.quiet >= WS_IDLE_BLOCKS) {
         ws.quiet = 0;
@@ -274,95 +326,94 @@ static void ws_render(int32_t *out, uint32_t n, int32_t master)
             ws.asleep = 1;
         }
         sink = (int32_t)(z * z / 256u) * (24 * WS_Q / 256);
-        level = 256 - (int32_t)z;
+        level = 1.0f - (float)z / 256.0f;
     }
     if (ws.tense && ws.climb < 15 * WS_Q) ws.climb += 15 * WS_Q / 5515;        /* to the top in four seconds */
+    else if (!ws.tense && ws.climb) ws.climb -= ws.climb / 24 + 1;             /* and down in a blink */
     if (++ws.step >= WS_STEP) {
         ws.step = 0;
         ws_stir();
     }
-    want = ws.asleep ? 0 : (int32_t)ws.knob[WK_SWARM] * 300 * level / 256;     /* up to 30000 */
+    want = ws.asleep ? 0.0f : (float)ws.knob[WK_SWARM] * 0.01f * level;
     amp0 = ws.amp;
-    ws.amp += (want - ws.amp) / 64 + (want > ws.amp) - (want < ws.amp);
-    {
-        int32_t b = ws.knob[WK_BRIGHT], c = 700 + b * b * 2 + ws.climb / 80;
-        c = c * level / 256;
-        cut0 = ws.cut += (ws_clamp(c, 400, 26000) - ws.cut) / 48;
-    }
+    ws.amp += (want - ws.amp) * (1.0f / 64.0f);
+    if (want == 0.0f && ws.amp < 0.0001f) ws.amp = 0.0f;
+    ws.bright += (ws_clampf((float)ws.knob[WK_BRIGHT] * 0.01f * (0.4f + 0.6f * level) + (float)ws.climb / (40.0f * WS_Q), 0.0f, 1.0f) -
+                  ws.bright) * (1.0f / 48.0f);
+    sinkf = (float)(ws.climb - sink) / (float)WS_Q;
 
+    ws_of_tick(0);
+    ws_of_tick(1);
     for (i = 0; i < WS_MAXV; i++) {
         ws_voice *v = &ws.v[i];
-        uint32_t a, b;
-        int32_t p;
+        ofs_voice_t *o = &ws_vo[i];
+        float g, dg = 0.0f;
         if (v->wait) v->wait--;
-        else v->cur += ((v->tgt - v->cur) / 256) * v->glide / 64;
-        if (i >= nv || (ws.asleep && !ws.amp)) continue;
-        p = v->cur - sink;
-        a = ws_inc(p - v->det);
-        b = ws_inc(p + v->det);
-        for (s = 0; s < n; s++) {
-            int32_t x = (ws_saw(v->ph[0] += a, a) + ws_saw(v->ph[1] += b, b)) >> 2;
-            l[s] += (x * v->pl) >> 15;
-            r[s] += (x * v->pr) >> 15;
+        else if (!rain) v->cur += ((v->tgt - v->cur) / 256) * v->glide / 64;
+        if (ws.asleep && ws.amp == 0.0f) {
+            o->active = 0;
+            v->life = ws_rand() % 700u;                                         /* (they come one after another) */
+            continue;
+        }
+        if (o->active && (i >= nv || o->pid != ws.pid[ws.sound]) && !v->fade) v->fade = WS_FADE;
+        if (!v->fade && i < nv && !ws.asleep) ws_live(o, v, rain);
+        if (!o->active) continue;
+        o->freq = ws_hz((float)(v->cur + v->det) / (float)WS_Q + sinkf);
+        for (s = 0; s < n; s++) y[s] = 0.0f;
+        ws_of_run(o, &OFS_PATCH[o->pid], 0, ws.bright, y, (int)n);
+        g = o->gain * (rain ? 2.4f : 1.4f);
+        if (v->fade) {
+            dg = -g / ((float)WS_FADE * (float)n);
+            g *= (float)v->fade / (float)WS_FADE;
+            if (!--v->fade) o->active = 0, v->life = 1;
+        }
+        for (s = 0; s < n; s++, g += dg) {
+            l[s] += y[s] * g * v->gl;
+            r[s] += y[s] * g * v->gr;
         }
     }
-    {
-        int32_t g = (amp0 * NORM[(nv - 4u) >> 2 > 6u ? 6u : (nv - 4u) >> 2]) >> 15, f = cut0;
-        int32_t ll = ws.low_l, bl = ws.band_l, lr = ws.low_r, br = ws.band_r;
-        for (s = 0; s < n; s++) {                    /* a state variable low-pass a side */
-            int32_t h;
-            ll += (f * (bl >> 2)) >> 13;
-            h = l[s] - ll - ((bl * 27) >> 5);
-            bl = ws_clamp(bl + ((f * (h >> 2)) >> 13), -100000, 100000);
-            lr += (f * (br >> 2)) >> 13;
-            h = r[s] - lr - ((br * 27) >> 5);
-            br = ws_clamp(br + ((f * (h >> 2)) >> 13), -100000, 100000);
-            l[s] = (ws_clamp(ll, -60000, 60000) * g) >> 14;
-            r[s] = (ws_clamp(lr, -60000, 60000) * g) >> 14;
-        }
-        ws.low_l = ll, ws.band_l = bl, ws.low_r = lr, ws.band_r = br;
-    }
+    amp0 *= WS_NORM[nv < 4u ? 0u : nv > 12u ? 8u : nv - 4u];
+    damp = (ws.amp * WS_NORM[nv < 4u ? 0u : nv > 12u ? 8u : nv - 4u] - amp0) / (float)n;
+    for (s = 0; s < n; s++, amp0 += damp) l[s] *= amp0, r[s] *= amp0;
 
     for (i = 0; i < WS_KEYV; i++) {                  /* the player's notes */
-        ws_key *k = &ws.k[i];
-        uint32_t a, b;
-        int32_t f, e0, e1;
-        if (!k->on) continue;
-        a = ws_inc(k->pitch - 5000 - sink);
-        b = ws_inc(k->pitch + 5000 - sink);
-        e0 = k->env;
-        e1 = k->gate ? e0 + ((k->bright > 24000 ? 32000 : 22000) - e0) / 14 : e0 - e0 / 180 - 8;
-        if (e1 <= 0) {
-            e1 = 0;
-            k->on = k->gate;
+        ofs_voice_t *o = &ws_ko[i];
+        float g, dg = 0.0f;
+        if (!o->active) continue;
+        if (o->pid != ws.kpid[ws.ksound] && !ws.kfade[i]) ws.kfade[i] = WS_FADE;
+        o->freq = ws_hz((float)o->note - (float)sink / (float)WS_Q);
+        for (s = 0; s < n; s++) y[s] = 0.0f;
+        ws_of_run(o, &OFS_PATCH[o->pid], 1, ws.bright, y, (int)n);
+        g = o->gain * 19000.0f;
+        if (ws.kfade[i]) {
+            dg = -g / ((float)WS_FADE * (float)n);
+            g *= (float)ws.kfade[i] / (float)WS_FADE;
+            if (!--ws.kfade[i]) o->active = 0;
         }
-        k->env = e1;
-        k->bright -= k->bright / 400;
-        f = 3000 + k->bright / 3;
-        for (s = 0; s < n; s++) {
-            int32_t x = (ws_saw(k->ph[0] += a, a) + ws_saw(k->ph[1] += b, b)) >> 1;
-            k->lp1 += ((x - k->lp1) * f) >> 15;
-            k->lp2 += ((k->lp1 - k->lp2) * f) >> 15;
-            kb[s] += ((k->lp2 >> 1) * ((e0 + (e1 - e0) * (int32_t)s / (int32_t)n) >> 2) * 3) >> 14;
-        }
+        for (s = 0; s < n; s++, g += dg) kb[s] += y[s] * g;
     }
 
     for (s = 0; s < n; s++) {                        /* the room, the mix, MASTER */
-        int32_t d[4], h, in = (l[s] + r[s]) / 4 + kb[s] / 4, wl, wr;
+        int32_t d[4], h, x, wl, wr, li = ws_int(l[s]), ri = ws_int(r[s]), ki = ws_int(kb[s]);
+        x = (li + ri) * 5 + ki * 5;                  /* (Q4: a third of it) */
+        for (i = 4; i < 8u; i++) {
+            int32_t *p = &ws_rv[WS_ROFS[i] + ws.rpos[i]], q = *p, t = x - q / 16 * 10;
+            *p = ws_clamp(t, -3000000, 3000000);
+            x = q + t / 16 * 10;
+            if (++ws.rpos[i] >= WS_RLEN[i]) ws.rpos[i] = 0;
+        }
         for (i = 0; i < 4u; i++) {
-            int32_t x = ws_rv[WS_ROFS[i] + ws.rpos[i]];
-            ws.rlp[i] += (x - ws.rlp[i]) * 5 / 8;
+            ws.rlp[i] += (ws_rv[WS_ROFS[i] + ws.rpos[i]] - ws.rlp[i]) / 16 * 7;
             d[i] = ws.rlp[i];
         }
         h = (d[0] + d[1] + d[2] + d[3]) / 2;
         for (i = 0; i < 4u; i++) {
-            int32_t x = in + (d[i] - h) * 29 / 32;
-            ws_rv[WS_ROFS[i] + ws.rpos[i]] = (int16_t)ws_clamp(x, -32768, 32767);
+            ws_rv[WS_ROFS[i] + ws.rpos[i]] = ws_clamp(x / 2 + (d[i] - h) / 32 * 29, -3000000, 3000000);
             if (++ws.rpos[i] >= WS_RLEN[i]) ws.rpos[i] = 0;
         }
-        wl = (d[0] + d[2]) / 2;
-        wr = (d[1] + d[3]) / 2;
-        out[2u * s] = (ws_soft(l[s] + kb[s] + wl) * master) >> 12;
-        out[2u * s + 1u] = (ws_soft(r[s] + kb[s] + wr) * master) >> 12;
+        wl = (d[0] + d[2]) / 16;
+        wr = (d[1] + d[3]) / 16;
+        out[2u * s] = (ws_soft(li + ki + wl) * master) >> 12;
+        out[2u * s + 1u] = (ws_soft(ri + ki + wr) * master) >> 12;
     }
 }
