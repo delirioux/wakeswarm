@@ -2,6 +2,8 @@
 
 ![WakeSwarm](assets/logo.png)
 
+**Pre alpha release, under development**
+
 **[Try it in your browser](https://delirioux.github.io/wakeswarm/dev/try/)** ·
 **[Install it on your FM-1](https://delirioux.github.io/wakeswarm/dev/install/)** ·
 [Cheat sheet](docs/CHEATSHEET.md)
