@@ -5,13 +5,16 @@
   index.html                 the start page; before the first release it points to the test build
   dev/index.html             the test build's page
   dev/install/index.html     its installer (web/wakeswarm_installer.html with fm1pkg.js and fm1ota.js inlined)
+  dev/try/index.html         the browser version (web/try/), with its WebAssembly inlined
   dev/firmware/*.fwsc        its package, with the licences it needs (LICENSE, LICENSING.md, LICENSES/)
 
   web/ws_make_site.py build/felucca.fwsc COMMIT OUT_DIR
 After Overfall FM's web/sa_make_site.py (delirioux) and Felucca's web/make_site.py (Leo Kuroshita)."""
+import base64
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -77,11 +80,17 @@ def main(pkg, commit, out):
             raise SystemExit(f"installer: {mark} is not there once")
         html = html.replace(mark, text)
     (dev / "install/index.html").write_text(html, encoding="utf-8")
+    (dev / "try").mkdir(exist_ok=True)
+    wasm = out / "ws.wasm"
+    subprocess.run(["sh", str(HERE / "try/build.sh"), str(wasm.resolve())], check=True)
+    panel = (HERE / "try/index.html").read_text(encoding="utf-8")
+    (dev / "try/index.html").write_text(panel.replace("/*WASM*/", base64.b64encode(wasm.read_bytes()).decode()), encoding="utf-8")
+    wasm.unlink()
     cheat = '<p><a href="https://github.com/delirioux/wakeswarm/blob/dev/docs/CHEATSHEET.md">Cheat sheet</a></p>'
-    (dev / "index.html").write_text(page("", f'<p>Test build {version} ({commit}).</p><a class="b" href="install/">Install</a>' + cheat),
+    (dev / "index.html").write_text(page("", f'<p>Test build {version} ({commit}).</p><a class="b" href="try/">Try it here</a><a class="b" href="install/">Install</a>' + cheat),
                                     encoding="utf-8")
-    (out / "index.html").write_text(page("", '<p>Not released yet: it is being tested on the FM-1.</p><a class="b" href="dev/">The test '
-                                         'build</a>'), encoding="utf-8")
+    (out / "index.html").write_text(page("", '<p>Not released yet: it is being tested on the FM-1.</p><a class="b" href="dev/try/">Try it '
+                                         'here</a><a class="b" href="dev/install/">Install the test build</a>'), encoding="utf-8")
     print(f"site: {out}, {name}")
 
 

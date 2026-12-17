@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     WakeSwarm in the browser: the panel round the firmware's own sound and picture (ws_wasm.c). -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try WakeSwarm</title><link rel="icon" href="../wakeswarm-logo.png">
+<style>
+  *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#05050B;color:#EEEAF7;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px 12px}
+  h1{font-size:26px;font-weight:300;margin:0}h1 b{font-weight:700}a{color:#B79BFF}p{margin:0;max-width:540px;text-align:center;color:#C9C6DC}
+  #fm{width:min(560px,100%);background:#24242F;border:1px solid #464658;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px}
+  #top{display:flex;gap:18px;justify-content:center;align-items:center;flex-wrap:wrap}#scr{width:300px;max-width:100%;background:#000}canvas{display:block;width:100%}
+  #kn{display:grid;grid-template-columns:repeat(2,84px);gap:12px}.kb{display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ns-resize;border-radius:8px;padding:4px;font-size:14px}
+  .dial{width:46px;height:46px;border-radius:50%;background:#0E0E16;border:2px solid #74748C;position:relative}.dial i{position:absolute;left:50%;top:3px;width:3px;height:14px;margin-left:-1.5px;background:#fff;border-radius:2px;transform-origin:50% 18px}
+  button{font:inherit;color:#EEEAF7;background:#0E0E16;border:1px solid #74748C;border-radius:6px;padding:9px 14px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}button:hover{background:#20202E}
+  :focus-visible{outline:2px solid #fff;outline-offset:2px}.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.lit{background:#EEEAF7;color:#0E0E16}.lit:hover{background:#EEEAF7}#rec.lit{background:#FF7A6B;border-color:#FF7A6B}
+  #keys{position:relative;height:104px;touch-action:none;user-select:none;-webkit-user-select:none}.k{position:absolute;top:0;bottom:0;background:#DEDCE8;border:1px solid #24242F;border-radius:0 0 4px 4px}.k.b{height:58%;background:#0E0E16;z-index:1}.k.on{background:#B79BFF}
+</style></head><body>
+<h1>wake<b>swarm</b></h1>
+<div id="fm"><div id="top"><div id="scr"><canvas id="c" width="240" height="240" role="img" aria-label="The swarm: rings of lights, one for each pitch that sounds"></canvas></div><div id="kn"></div></div>
+<div class="row"><button id="od">OCT-</button><button id="ou">OCT+</button><button id="play">PLAY</button><button id="rec">REC</button></div><div id="keys"></div></div>
+<p id="hint" role="status">Turn your sound on and play a chord to wake the swarm: on the keys, or with A to P on your keyboard.</p>
+<p>Hold REC (or the space bar) and the swarm tears loose and climbs; let go and it drops on your chord. PLAY puts it to sleep.</p>
+<p><a href="../install/">Install it on your FM-1</a> · <a href="https://github.com/delirioux/wakeswarm">Source</a></p>
+<p style="font-size:14px">The FM-1's own sound and picture, running in your browser. The FM-1 itself shows fewer pictures a second.</p>
+<script>
+"use strict";
+const WASM = Uint8Array.from(atob("/*WASM*/"), (c) => c.charCodeAt(0)), $ = (i) => document.getElementById(i);
+const say = (t) => { $("hint").textContent = t; };
+// the sound runs in its own thread with its own swarm; the picture has a second one, told the same things
+const WORKLET = `registerProcessor("swarm", class extends AudioWorkletProcessor {
+  constructor(o) { super(); this.q = []; this.port.onmessage = (e) => this.q.push(e.data);
+    WebAssembly.instantiate(o.processorOptions.wasm, {}).then((r) => { this.w = r.instance.exports; this.w.init(); this.port.postMessage("ready"); }); }
+  process(i, o) { if (!this.w) return true; for (const [f, ...a] of this.q.splice(0)) this.w[f](...a);
+    const p = this.w.sound(), b = this.w.memory.buffer, c = o[0]; c[0].set(new Float32Array(b, p, 128)); c[1].set(new Float32Array(b, p + 512, 128)); return true; } });`;
+let view = null, ac = null, node = null, ready = false, sent = [], oct = 0;
+const KN = ["swarm", "wild", "lights", "bright"], K = [70, 10, 50, 55];
+function tell(...m) {                               /* to the sound, and to the picture's swarm */
+  if (view) view[m[0]](...m.slice(1));
+  if (node) node.port.postMessage(m); else sent.push(m);
+}
+async function start() {
+  if (ac) { if (ac.state !== "running") ac.resume(); return; }
+  ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100, latencyHint: "interactive" });
+  ac.resume();
+  try {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
+    await ac.audioWorklet.addModule(url);
+    const n = new AudioWorkletNode(ac, "swarm", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm: WASM } });
+    n.port.onmessage = () => { ready = true; };
+    for (const m of sent.splice(0)) n.port.postMessage(m);
+    node = n; n.connect(ac.destination);
+  } catch (e) { say("This browser cannot make the sound: " + e.message); }
+}
+// the picture
+const g = $("c").getContext("2d");
+let last = 0, owe = 0, touched = -1, touchedAt = 0;
+function frame(t) {
+  requestAnimationFrame(frame);
+  if (!view || t - last < 30) return;
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  for (owe += dt; owe > 0; owe -= 128 / 44100) view.sound();
+  const p = view.picture(dt);
+  g.putImageData(new ImageData(new Uint8ClampedArray(view.memory.buffer, p, 240 * 208 * 4), 240, 208), 0, 0);
+  g.fillStyle = "#000"; g.fillRect(0, 208, 240, 32);
+  if (touched >= 0 && t - touchedAt < 1500) { g.fillStyle = "#c6c6c6"; g.font = "13px sans-serif"; g.fillText(KN[touched] + " " + K[touched], 8, 228); }
+  const s = view.state(); $("rec").classList.toggle("lit", !!(s & 2)); $("play").classList.toggle("lit", !(s & 1));
+}
+WebAssembly.instantiate(WASM, {}).then((r) => { view = r.instance.exports; view.init(); requestAnimationFrame(frame); }, (e) => say("This browser cannot run it: " + e.message));
+// keys: 27, from F3
+const held = new Map(), keyEl = [], WH = [0, 2, 4, 5, 7, 9, 11];
+function on(k) {
+  if (k < 0 || k > 26 || held.has(k)) return;
+  start(); const n = 53 + k + 12 * oct; held.set(k, n); tell("note", n, 1); view && view.light(n, k, 1); keyEl[k].classList.add("on");
+}
+function off(k) {
+  if (!held.has(k)) return;
+  const n = held.get(k); held.delete(k); tell("note", n, 0); view && view.light(n, k, 0); keyEl[k].classList.remove("on");
+}
+for (let k = 0, w = 0; k < 27; k++) {
+  const e = document.createElement("div"), white = WH.includes((53 + k) % 12), u = 100 / 16;
+  e.className = "k" + (white ? "" : " b"); e.dataset.k = k;
+  e.style.cssText = white ? `left:${w * u}%;width:${u}%` : `left:${(w - 0.32) * u}%;width:${u * 0.64}%`;
+  if (white) w++;
+  $("keys").append(e); keyEl.push(e);
+}
+const ptr = {}, hit = (e) => { const k = document.elementFromPoint(e.clientX, e.clientY); return k && k.dataset.k ? +k.dataset.k : -1; };
+$("keys").onpointerdown = (e) => { e.preventDefault(); const k = hit(e); if (k >= 0) { ptr[e.pointerId] = k; on(k); } };
+addEventListener("pointermove", (e) => { const o = ptr[e.pointerId]; if (o === undefined) return; const k = hit(e); if (k >= 0 && k !== o) { off(o); ptr[e.pointerId] = k; on(k); } });
+for (const n of ["pointerup", "pointercancel"]) addEventListener(n, (e) => { if (ptr[e.pointerId] !== undefined) { off(ptr[e.pointerId]); delete ptr[e.pointerId]; } });
+const KM = { KeyA: 7, KeyW: 8, KeyS: 9, KeyE: 10, KeyD: 11, KeyF: 12, KeyT: 13, KeyG: 14, KeyY: 15, KeyH: 16, KeyU: 17, KeyJ: 18, KeyK: 19, KeyO: 20, KeyL: 21, KeyP: 22 };
+let recOn = false;
+const rec = (v) => { if (v === recOn) return; recOn = v; if (v) start(); tell("rec", v ? 1 : 0); };
+addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.code === "Space") { e.preventDefault(); if (!e.repeat) rec(true); return; } if (e.code in KM && !e.repeat) on(KM[e.code]); });
+addEventListener("keyup", (e) => { if (e.code === "Space") { e.preventDefault(); rec(false); } if (e.code in KM) off(KM[e.code]); });
+addEventListener("blur", () => { for (const k of [...held.keys()]) off(k); rec(false); });
+$("rec").onpointerdown = (e) => { e.preventDefault(); $("rec").setPointerCapture(e.pointerId); rec(true); };
+$("rec").onpointerup = $("rec").onpointercancel = () => rec(false);
+$("play").onclick = (e) => { e.currentTarget.blur(); tell("sleep"); };
+for (const [b, d] of [["od", -1], ["ou", 1]]) $(b).onclick = (e) => { e.currentTarget.blur(); oct = Math.max(-2, Math.min(2, oct + d)); $("od").classList.toggle("lit", oct < 0); $("ou").classList.toggle("lit", oct > 0); };
+// knobs: drag up and down, or the arrow keys
+KN.forEach((n, i) => {
+  const e = document.createElement("div"); e.className = "kb"; e.tabIndex = 0;
+  for (const [a, v] of [["role", "slider"], ["aria-label", n], ["aria-valuemin", 0], ["aria-valuemax", 100]]) e.setAttribute(a, v);
+  e.innerHTML = `<div class="dial"><i></i></div><span>${n}</span>`; $("kn").append(e);
+  let y = 0, v0 = 0;
+  const set = (v, told = true) => { K[i] = Math.round(Math.max(0, Math.min(100, v))); e.querySelector("i").style.transform = `rotate(${-135 + 2.7 * K[i]}deg)`; e.setAttribute("aria-valuenow", K[i]); if (told) { tell("knob", i, K[i]); touched = i; touchedAt = performance.now(); } };
+  e.onpointerdown = (q) => { q.preventDefault(); e.setPointerCapture(q.pointerId); y = q.clientY; v0 = K[i]; };
+  e.onpointermove = (q) => { if (e.hasPointerCapture(q.pointerId)) set(v0 + (y - q.clientY) / 1.3); };
+  e.onkeydown = (q) => { const d = { ArrowUp: 4, ArrowRight: 4, ArrowDown: -4, ArrowLeft: -4 }[q.key]; if (d) { q.preventDefault(); set(K[i] + d); } };
+  set(K[i], false);
+});
+</script></body></html>

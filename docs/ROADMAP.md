@@ -12,7 +12,7 @@
 - [ ] Knob 3 as the beat, the test controls gone
 - [ ] Sounds for the swarm and for the keys on PRESETS, warm ones first
 - [ ] Eight colour schemes, Night the default; the scheme is kept, nothing else is saved
-- [ ] The installer and the browser version
+- [x] The installer and the browser version
 
 ## Later
 
