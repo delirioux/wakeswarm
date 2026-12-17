@@ -81,6 +81,7 @@ def main(pkg, commit, out):
         html = html.replace(mark, text)
     (dev / "install/index.html").write_text(html, encoding="utf-8")
     (dev / "try").mkdir(exist_ok=True)
+    shutil.copytree(HERE / "try/fonts", dev / "try/fonts", dirs_exist_ok=True)
     wasm = out / "ws.wasm"
     subprocess.run(["sh", str(HERE / "try/build.sh"), str(wasm.resolve())], check=True)
     panel = (HERE / "try/index.html").read_text(encoding="utf-8")

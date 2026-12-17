@@ -18,6 +18,7 @@ API(rec) void rec(int on) { ws_tension(on); }
 API(sleep) void sleep(void) { ws_sleep(); }
 API(knob) void knob(uint32_t i, uint32_t v) { if (i < WK_N) ws.knob[i] = (uint8_t)(v > 100u ? 100u : v); }
 API(voices) void voices(uint32_t n) { ws.nv = n < 4u ? 4u : n > WS_MAXV ? WS_MAXV : n; }
+API(count) uint32_t count(void) { return ws.nv; }
 API(state) uint32_t state(void) { return ws.asleep | (ws.tense ? 2u : 0u); }
 API(sound) float *sound(void)                        /* 128 frames: 128 left, 128 right */
 {

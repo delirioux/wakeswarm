@@ -1,111 +1,302 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-only
-     WakeSwarm in the browser: the panel round the firmware's own sound and picture (ws_wasm.c). -->
+     WakeSwarm in the browser: the FM-1's panel round the firmware's own sound and picture (ws_wasm.c). The panel's drawing is
+     that of Felucca's browser version (Leo Kuroshita, Huegelton Instruments, GPL-3.0). -->
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Try WakeSwarm</title><link rel="icon" href="../wakeswarm-logo.png">
 <style>
-  *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#05050B;color:#EEEAF7;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;display:flex;flex-direction:column;align-items:center;gap:16px;padding:20px 12px}
-  h1{font-size:26px;font-weight:300;margin:0}h1 b{font-weight:700}a{color:#B79BFF}p{margin:0;max-width:540px;text-align:center;color:#C9C6DC}
-  #fm{width:min(560px,100%);background:#24242F;border:1px solid #464658;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:14px}
-  #top{display:flex;gap:18px;justify-content:center;align-items:center;flex-wrap:wrap}#scr{width:300px;max-width:100%;background:#000}canvas{display:block;width:100%}
-  #kn{display:grid;grid-template-columns:repeat(2,84px);gap:12px}.kb{display:flex;flex-direction:column;align-items:center;gap:4px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:ns-resize;border-radius:8px;padding:4px;font-size:14px}
-  .dial{width:46px;height:46px;border-radius:50%;background:#0E0E16;border:2px solid #74748C;position:relative}.dial i{position:absolute;left:50%;top:3px;width:3px;height:14px;margin-left:-1.5px;background:#fff;border-radius:2px;transform-origin:50% 18px}
-  button{font:inherit;color:#EEEAF7;background:#0E0E16;border:1px solid #74748C;border-radius:6px;padding:9px 14px;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}button:hover{background:#20202E}
-  :focus-visible{outline:2px solid #fff;outline-offset:2px}.row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}.lit{background:#EEEAF7;color:#0E0E16}.lit:hover{background:#EEEAF7}#rec.lit{background:#FF7A6B;border-color:#FF7A6B}
-  #keys{position:relative;height:104px;touch-action:none;user-select:none;-webkit-user-select:none}.k{position:absolute;top:0;bottom:0;background:#DEDCE8;border:1px solid #24242F;border-radius:0 0 4px 4px}.k.b{height:58%;background:#0E0E16;z-index:1}.k.on{background:#B79BFF}
-</style></head><body>
-<h1>wake<b>swarm</b></h1>
-<div id="fm"><div id="top"><div id="scr"><canvas id="c" width="240" height="240" role="img" aria-label="The swarm: rings of lights, one for each pitch that sounds"></canvas></div><div id="kn"></div></div>
-<div class="row"><button id="od">OCT-</button><button id="ou">OCT+</button><button id="play">PLAY</button><button id="rec">REC</button></div><div id="keys"></div></div>
-<p id="hint" role="status">Turn your sound on and play a chord to wake the swarm: on the keys, or with A to P on your keyboard.</p>
-<p>Hold REC (or the space bar) and the swarm tears loose and climbs; let go and it drops on your chord. PLAY puts it to sleep.</p>
+/* DotGothic16 (SIL OFL 1.1, fonts/OFL.txt), for the knob labels */
+@font-face { font-family: "DotGothic16"; src: url("fonts/DotGothic16-subset.woff") format("woff"); font-display: swap; }
+:root { --bg: #8e8e93; --body: #1d1d1f; --tray: #141415; --part: #2a2a2d; --edge: #3a3a3e; --label: #d6d6d8; --lit: #fff4d6; --green: #5fe08a; color-scheme: light; }
+body { margin: 0; background: var(--bg); color: #111; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 16px 32px; }
+p { margin: 12px auto 0; max-width: 44em; text-align: center; }
+a { color: inherit; }
+.device { position: relative; width: 100%; aspect-ratio: 1000 / 624; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.device svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.device canvas { position: absolute; image-rendering: pixelated; background: #000; }
+.hit { position: absolute; touch-action: none; cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 10px; }
+.hit.knob { cursor: ns-resize; border-radius: 50%; }
+.hit:focus-visible { outline: 2px solid var(--lit); outline-offset: 2px; }
+/* the buttons are the body's black; what lights is the label */
+.b .face.btn { fill: var(--body); }
+.b text { fill: #8e8e93; transition: fill .05s; }
+.b.rec text { fill: #b5504a; }
+.b.lit text { fill: var(--lit); filter: drop-shadow(0 0 4px rgba(255, 244, 214, .75)); }
+.b.rec.lit text { fill: #ff453a; filter: drop-shadow(0 0 4px rgba(255, 69, 58, .75)); }
+.b.green text { fill: var(--green); filter: drop-shadow(0 0 4px rgba(95, 224, 138, .75)); }
+.face.key { fill: #0c0c0d; stroke: var(--edge); stroke-width: 1.5; }
+.slit { fill: #3a3a3c; transition: fill .05s; }
+.lit .slit { fill: #ececee; filter: drop-shadow(0 0 3px rgba(255, 255, 255, .6)); }
+.held .face { stroke: var(--lit); stroke-width: 3; }
+@media (orientation: portrait) and (max-width: 700px) { main { padding: 8px 8px 24px; } }
+</style></head><body><main>
+<div class="device" id="device">
+  <svg id="panel" viewBox="0 0 1000 624" aria-hidden="true"></svg>
+  <canvas id="screen" width="240" height="240" role="img" aria-label="The swarm: rings of lights, one for each pitch that sounds"></canvas>
+</div>
+<p id="hint" role="status">Turn your sound on and play a chord to wake the swarm.</p>
+<p>Hold REC and it tears loose and climbs; let go and it drops on your chord. PLAY puts it to sleep.<br>
+KNOB 1 swarm, KNOB 2 wild, KNOB 3 lights, KNOB 4 bright, SELECT voices. Drag a knob up or down, or use the wheel.<br>
+On your keyboard: Z to / and Q to O are the keys, the space bar is REC, [ and ] are OCT.</p>
 <p><a href="../install/">Install it on your FM-1</a> · <a href="https://github.com/delirioux/wakeswarm">Source</a></p>
-<p style="font-size:14px">The FM-1's own sound and picture, running in your browser. The FM-1 itself shows fewer pictures a second.</p>
-<script>
-"use strict";
-const WASM = Uint8Array.from(atob("/*WASM*/"), (c) => c.charCodeAt(0)), $ = (i) => document.getElementById(i);
-const say = (t) => { $("hint").textContent = t; };
-// the sound runs in its own thread with its own swarm; the picture has a second one, told the same things
+<p><small>The firmware's own sound and picture, in your browser. The FM-1 itself shows fewer pictures a second.
+M-VAVE and FM-1 are trademarks of their owners, who have nothing to do with WakeSwarm.</small></p>
+</main><script type="module">
+const NS = "http://www.w3.org/2000/svg";
+const WASM = Uint8Array.from(atob("/*WASM*/"), (c) => c.charCodeAt(0));
+const B = { FX: 0, SCL: 1, ENV: 2, LFO: 3, EDIT: 4, GLO: 5, HOME: 6, SAVE: 7, ARP: 8, SEQ: 9, PLAY: 10, REC: 11, "OCT-": 12, "OCT+": 13 };
+const EN = { SELECT: 4, ALGORITHM: 5, PRESETS: 6, "KNOB 1": 0, "KNOB 2": 1, "KNOB 3": 2, "KNOB 4": 3 };
+const WHITE = [0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26];       // the 27 keys F3..G5
+const BLACK = [1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25], BLACK_AFTER = [0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14];
+const ROW1 = ["FX", "SCL", "ENV", "LFO", "EDIT", "GLO"], ROW2 = ["HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC"];
+const KNOBS = ["MASTER", "SELECT", "PRESETS", "ALGORITHM", "KNOB 1", "KNOB 2", "KNOB 3", "KNOB 4"];
+const LAYOUTS = {
+  wide: {
+    w: 1000, h: 624, screen: [292, 44, 256],
+    knobs: [[105, 100, 24], [215, 100, 24], [105, 205, 24], [215, 205, 24], [610, 100, 22], [714, 100, 22], [818, 100, 22], [922, 100, 22]],
+    trays: [[50, 250, 220, 50], [568, 160, 400, 140]],
+    oct: [[60, 258, 90, 34], [170, 258, 90, 34]],
+    grid: [582, 174, 54, 48, 63, 62], keybed: [36, 332, 928, 256],
+  },
+  tall: {
+    w: 600, h: 1070, screen: [130, 104, 340],
+    knobs: [[66, 64, 24], [186, 64, 24], [414, 64, 24], [534, 64, 24], [90, 512, 26], [230, 512, 26], [370, 512, 26], [510, 512, 26]],
+    trays: [[14, 572, 572, 146], [150, 728, 300, 62]],
+    oct: [[164, 737, 128, 44], [308, 737, 128, 44]],
+    grid: [24, 582, 86, 60, 94, 70], keybed: [14, 800, 572, 256],
+  },
+};
+const svg = document.getElementById("panel"), device = document.getElementById("device"), canvas = document.getElementById("screen");
+function el(tag, attrs, parent = svg) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent.appendChild(e);
+  return e;
+}
+const SANS = "-apple-system, 'Helvetica Neue', Arial, sans-serif", DOT = "'DotGothic16', " + SANS;
+function label(parent, x, y, s, size, font = SANS, ink = "var(--label)") {
+  const t = el("text", { x, y, "text-anchor": "middle", "font-family": font,
+                         "font-size": size, "font-weight": 600, fill: ink, "letter-spacing": ".04em" }, parent);
+  t.textContent = s;
+  return t;
+}
+const KEYNAMES = ["F", "F♯", "G", "G♯", "A", "A♯", "B", "C", "C♯", "D", "D♯", "E"];
+const keyName = (k) => KEYNAMES[k % 12] + (3 + Math.floor((k + 5) / 12));
+
+const angle = Object.fromEntries(KNOBS.map((n) => [n, 0]));
+let master = 768, layout = null;
+angle.MASTER = -135 + 270 * master / 1023;
+const knobs = [], buttons = [], keys = [];
+function build(name) {
+  const L = LAYOUTS[name];
+  layout = name;
+  svg.innerHTML = "";
+  svg.setAttribute("viewBox", `0 0 ${L.w} ${L.h}`);
+  device.style.aspectRatio = `${L.w} / ${L.h}`;
+  for (const d of device.querySelectorAll(".hit")) d.remove();
+  knobs.length = buttons.length = keys.length = 0;
+  el("rect", { x: 4, y: 4, width: L.w - 8, height: L.h - 8, rx: 40, fill: "var(--body)" });
+  for (const [x, y, w, h] of L.trays) el("rect", { x, y, width: w, height: h, rx: 14, fill: "var(--tray)" });
+  const [sx, sy, ss] = L.screen;
+  el("rect", { x: sx, y: sy, width: ss, height: ss, rx: 18, fill: "#0b0b0c" });
+  const inset = ss / 32;                                         // the 240 x 240 panel inside its bezel
+  Object.assign(canvas.style, { left: `${(sx + inset) / L.w * 100}%`, top: `${(sy + inset) / L.h * 100}%`,
+                                width: `${(ss - 2 * inset) / L.w * 100}%`, height: `${(ss - 2 * inset) / L.h * 100}%` });
+  KNOBS.forEach((n, i) => {
+    const [x, y, r] = L.knobs[i], g = el("g", {});
+    el("circle", { cx: x, cy: y, r: r + 5, fill: "var(--tray)" }, g);
+    el("circle", { cx: x, cy: y, r, fill: "var(--part)", stroke: "var(--edge)", "stroke-width": 2 }, g);
+    const ind = n === "MASTER" ? el("line", { x1: x, y1: y - r + 5, x2: x, y2: y - r + 14, stroke: "var(--label)", "stroke-width": 3, "stroke-linecap": "round" }, g) : null;
+    label(g, x, y - r - 12, n, 16, DOT);
+    el("circle", { cx: x, cy: y, r: r + 12, fill: "transparent" }, g);
+    knobs.push({ g, ind, x, y, name: n, role: n === "MASTER" ? "master" : EN[n] });
+  });
+  const button = ([x, y, w, h], n, sub) => {
+    const g = el("g", { class: n === "REC" ? "b rec" : "b" });
+    el("rect", { x, y, width: w, height: h, rx: 8, fill: "var(--part)", stroke: "var(--edge)", "stroke-width": 1.5, class: "face btn" }, g);
+    const ink = undefined;                         // (.b text: the label is the light)
+    if (sub) { label(g, x + w / 2, y + h / 2 - 2, n, 10.8, SANS, ink); label(g, x + w / 2, y + h / 2 + 11, sub, 9.9); }
+    else label(g, x + w / 2, y + h / 2 + 4.5, n, 12.6, SANS, ink);
+    buttons.push({ g, bit: B[n], name: sub ? `${n} / ${sub}` : n });
+  };
+  button(L.oct[0], "OCT-");
+  button(L.oct[1], "OCT+");
+  const [gx, gy, gw, gh, dx, dy] = L.grid;
+  for (let i = 0; i < 6; i++) {
+    button([gx + i * dx, gy, gw, gh], ROW1[i]);
+    button([gx + i * dx, gy + dy, gw, gh], ROW2[i], ROW2[i] === "PLAY" ? "STOP" : "");
+  }
+  const [x0, y0, w, h] = L.keybed;
+  el("rect", { x: x0, y: y0, width: w, height: h, rx: 18, fill: "var(--tray)" });
+  // the keys: two rows of the same black keys, each with a slit down its middle that lights
+  const pitch = (w - 24) / 16, kw = pitch * 0.78, kh = h * 0.3825, sw = Math.max(3, kw * 0.14);
+  const key = (cx, cy, k) => {
+    const g = el("g", {}), y = cy - kh / 2;
+    el("rect", { x: cx - kw / 2, y, width: kw, height: kh, rx: kw / 2, class: "face key" }, g);
+    el("rect", { x: cx - sw / 2, y: y + kw * 0.4, width: sw, height: kh - kw * 0.8, rx: sw / 2, class: "slit" }, g);
+    el("rect", { x: cx - pitch / 2, y: cy - h * 0.215, width: pitch, height: h * 0.43, fill: "transparent" }, g);   // its target
+    keys[k] = { g, name: keyName(k) };
+  };
+  WHITE.forEach((k, i) => key(x0 + 12 + (i + 0.5) * pitch, y0 + h * 0.715, k));
+  BLACK_AFTER.forEach((a, j) => key(x0 + 12 + (a + 1) * pitch, y0 + h * 0.285, BLACK[j]));
+  // HTML targets over the drawing (pointer-events: none): touch-action and pointer capture work on them everywhere
+  const hit = (c, cls, role) => {
+    const b = c.g.getBBox(), d = document.createElement("div");
+    d.className = "hit" + (cls ? " " + cls : "");
+    Object.assign(d.style, { left: `${b.x / L.w * 100}%`, top: `${b.y / L.h * 100}%`,
+                             width: `${b.width / L.w * 100}%`, height: `${b.height / L.h * 100}%` });
+    d.setAttribute("role", role);
+    d.setAttribute("aria-label", c.name);
+    d.title = c.name;
+    d.tabIndex = 0;
+    d.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+    d.addEventListener("contextmenu", (e) => e.preventDefault());
+    device.appendChild(d);
+    c.hit = d;
+  };
+  knobs.forEach((k) => { hit(k, "knob", "slider"); bindKnob(k); drawKnob(k); });
+  buttons.forEach((b) => { hit(b, "", "button"); bindButton(b); });
+  keys.forEach((k, i) => { hit(k, "", "button"); k.hit.dataset.k = i; });
+  lights(); drawn();
+}
+
+// ---- the sound runs in its own thread with its own swarm; the picture has a second one, told the same things
 const WORKLET = `registerProcessor("swarm", class extends AudioWorkletProcessor {
   constructor(o) { super(); this.q = []; this.port.onmessage = (e) => this.q.push(e.data);
     WebAssembly.instantiate(o.processorOptions.wasm, {}).then((r) => { this.w = r.instance.exports; this.w.init(); this.port.postMessage("ready"); }); }
   process(i, o) { if (!this.w) return true; for (const [f, ...a] of this.q.splice(0)) this.w[f](...a);
     const p = this.w.sound(), b = this.w.memory.buffer, c = o[0]; c[0].set(new Float32Array(b, p, 128)); c[1].set(new Float32Array(b, p + 512, 128)); return true; } });`;
-let view = null, ac = null, node = null, ready = false, sent = [], oct = 0;
-const KN = ["swarm", "wild", "lights", "bright"], K = [70, 10, 50, 55];
-function tell(...m) {                               /* to the sound, and to the picture's swarm */
+let view = null, ac = null, gain = null, node = null, ready = false, oct = 0, nv = 0, touched = "", touchedAt = -1e9;
+const early = [], K = [70, 10, 50, 55], KN = ["swarm", "wild", "lights", "bright"];
+const say = (t) => { document.getElementById("hint").textContent = t; };
+function tell(...m) {
   if (view) view[m[0]](...m.slice(1));
-  if (node) node.port.postMessage(m); else sent.push(m);
+  if (node) node.port.postMessage(m); else early.push(m);
 }
 async function start() {
   if (ac) { if (ac.state !== "running") ac.resume(); return; }
   ac = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 44100, latencyHint: "interactive" });
   ac.resume();
   try {
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" }));
-    await ac.audioWorklet.addModule(url);
+    await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: "text/javascript" })));
     const n = new AudioWorkletNode(ac, "swarm", { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm: WASM } });
     n.port.onmessage = () => { ready = true; };
-    for (const m of sent.splice(0)) n.port.postMessage(m);
-    node = n; n.connect(ac.destination);
+    for (const m of early.splice(0)) n.port.postMessage(m);
+    gain = ac.createGain(); gain.gain.value = master / 768;
+    node = n; n.connect(gain).connect(ac.destination);
   } catch (e) { say("This browser cannot make the sound: " + e.message); }
 }
-// the picture
-const g = $("c").getContext("2d");
-let last = 0, owe = 0, touched = -1, touchedAt = 0;
+const show = (s) => { touched = s; touchedAt = performance.now(); };
+
+// ---- keys and buttons: who holds what (a pointer, a key of the computer)
+const keyBy = new Map(), btnBy = new Map(), sounding = new Map(), down = new Set();
+function keysNow() {
+  const want = new Set(keyBy.values());
+  for (const [k, n] of [...sounding]) if (!want.has(k)) { sounding.delete(k); tell("note", n, 0); view?.light(n, k, 0); }
+  for (const k of want) if (!sounding.has(k)) { const n = 53 + k + 12 * oct; start(); sounding.set(k, n); tell("note", n, 1); view?.light(n, k, 1); }
+  drawn();
+}
+function buttonsNow() {
+  const want = new Set(btnBy.values());
+  for (const b of want) if (!down.has(b)) {
+    down.add(b);
+    if (b === B.REC) { start(); tell("rec", 1); }
+    else if (b === B.PLAY) tell("sleep");
+    else if (b === B["OCT+"]) oct = Math.min(2, oct + 1);
+    else if (b === B["OCT-"]) oct = Math.max(-2, oct - 1);
+    else say(Object.keys(B)[b] + " does nothing yet in this test build.");
+  }
+  for (const b of [...down]) if (!want.has(b)) { down.delete(b); if (b === B.REC) tell("rec", 0); }
+  lights();
+}
+const drawn = () => keys.forEach((k, i) => { k.g.classList.toggle("lit", sounding.has(i)); k.g.classList.toggle("held", sounding.has(i)); });
+function lights() {
+  const s = view ? view.state() : 1;
+  for (const b of buttons) {
+    const lit = b.bit === B.REC ? !!(s & 2) : b.bit === B["OCT+"] ? oct > 0 : b.bit === B["OCT-"] ? oct < 0 : false;
+    b.g.classList.toggle("lit", lit);
+    b.g.classList.toggle("green", b.bit === B.PLAY && !(s & 1));
+    b.g.classList.toggle("held", down.has(b.bit));
+  }
+}
+function bindButton(b) {
+  b.hit.addEventListener("pointerdown", (e) => { e.preventDefault(); btnBy.set("p" + e.pointerId, b.bit); buttonsNow(); });
+  b.hit.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { btnBy.set("f" + b.bit, b.bit); buttonsNow(); e.preventDefault(); e.stopPropagation(); } });
+  b.hit.addEventListener("keyup", () => { if (btnBy.delete("f" + b.bit)) buttonsNow(); });
+  b.hit.addEventListener("blur", () => { if (btnBy.delete("f" + b.bit)) buttonsNow(); });
+}
+const keyAt = (e) => { const k = document.elementFromPoint(e.clientX, e.clientY)?.dataset?.k; return k === undefined ? -1 : +k; };
+device.addEventListener("pointerdown", (e) => { const k = e.target.dataset.k; if (k !== undefined) { e.preventDefault(); keyBy.set("p" + e.pointerId, +k); keysNow(); } });
+addEventListener("pointermove", (e) => {                  // sliding over the keys plays them
+  const id = "p" + e.pointerId; if (!keyBy.has(id)) return;
+  const k = keyAt(e); if (k >= 0 && k !== keyBy.get(id)) { keyBy.set(id, k); keysNow(); }
+});
+for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => {
+  const id = "p" + e.pointerId; if (ac) ac.resume();
+  if (keyBy.delete(id)) keysNow();
+  if (btnBy.delete(id)) buttonsNow();
+});
+
+// ---- knobs
+function drawKnob(k) { if (k.ind) k.ind.setAttribute("transform", `rotate(${angle[k.name]} ${k.x} ${k.y})`); }
+function turn(k, n) {
+  if (k.role === "master") {
+    master = Math.max(0, Math.min(1023, master + n * 16)); angle.MASTER = -135 + 270 * master / 1023; drawKnob(k);
+    if (gain) gain.gain.setTargetAtTime(master / 768, ac.currentTime, 0.02);
+  } else if (k.role < 4) { K[k.role] = Math.max(0, Math.min(100, K[k.role] + n * 4)); tell("knob", k.role, K[k.role]); show(KN[k.role] + " " + K[k.role]); }
+  else if (k.role === EN.SELECT) { nv = Math.max(4, Math.min(24, nv + n)); tell("voices", nv); show(""); }
+}
+function bindKnob(k) {
+  let drag = null, wheel = 0;
+  k.hit.addEventListener("pointerdown", (e) => { e.preventDefault(); k.hit.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, acc: 0 }; });
+  k.hit.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = drag.y - e.clientY;
+    drag.acc += Math.abs(dx) > Math.abs(dy) ? dx : dy; drag.x = e.clientX; drag.y = e.clientY;
+    const step = k.role === "master" ? 3 : 8, n = Math.trunc(drag.acc / step);
+    if (n) { drag.acc -= n * step; turn(k, n); }
+  });
+  for (const t of ["pointerup", "pointercancel"]) k.hit.addEventListener(t, () => { drag = null; });
+  k.hit.addEventListener("wheel", (e) => {
+    e.preventDefault(); const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    if (Math.abs(dy) >= 50) { turn(k, dy < 0 ? 1 : -1); wheel = 0; return; }
+    wheel -= dy; const n = Math.trunc(wheel / 25); if (n) { wheel -= n * 25; turn(k, n); }
+  }, { passive: false });
+  k.hit.addEventListener("keydown", (e) => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key]; if (d) { turn(k, d); e.preventDefault(); } });
+}
+
+// ---- the computer's keyboard, as in Overfall FM's browser version
+const KEYMAP = { Space: { btn: B.REC }, BracketLeft: { btn: B["OCT-"] }, BracketRight: { btn: B["OCT+"] } };
+["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma", "Period", "Slash"].forEach((c, i) => KEYMAP[c] = { key: WHITE[i] });
+[["KeyS", 1], ["KeyD", 3], ["KeyF", 5], ["KeyH", 8], ["KeyJ", 10], ["KeyL", 13], ["Semicolon", 15], ["Quote", 17]].forEach(([c, k]) => KEYMAP[c] = { key: k });
+["KeyQ", "KeyW", "KeyE", "KeyR", "KeyT", "KeyY", "KeyU", "KeyI", "KeyO"].forEach((c, i) => KEYMAP[c] = { key: 18 + i });
+["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0", "Minus", "Equal"].forEach((c, i) => KEYMAP[c] = { btn: B[[...ROW1, ...ROW2][i]] });
+addEventListener("keydown", (e) => {
+  const m = KEYMAP[e.code]; if (!m || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault(); if (e.repeat) return;
+  if (m.key !== undefined) { keyBy.set("k" + e.code, m.key); keysNow(); } else { btnBy.set("k" + e.code, m.btn); buttonsNow(); }
+});
+addEventListener("keyup", (e) => { if (keyBy.delete("k" + e.code)) keysNow(); if (btnBy.delete("k" + e.code)) buttonsNow(); });
+addEventListener("blur", () => { keyBy.clear(); btnBy.clear(); keysNow(); buttonsNow(); });
+
+// ---- the screen: the picture, and the firmware's line of text under it
+const g = canvas.getContext("2d");
+let last = 0, owe = 0;
 function frame(t) {
   requestAnimationFrame(frame);
-  if (!view || t - last < 30) return;
+  if (t - last < 30) return;
   const dt = Math.min(0.1, (t - last) / 1000); last = t;
   for (owe += dt; owe > 0; owe -= 128 / 44100) view.sound();
   const p = view.picture(dt);
   g.putImageData(new ImageData(new Uint8ClampedArray(view.memory.buffer, p, 240 * 208 * 4), 240, 208), 0, 0);
   g.fillStyle = "#000"; g.fillRect(0, 208, 240, 32);
-  if (touched >= 0 && t - touchedAt < 1500) { g.fillStyle = "#c6c6c6"; g.font = "13px sans-serif"; g.fillText(KN[touched] + " " + K[touched], 8, 228); }
-  const s = view.state(); $("rec").classList.toggle("lit", !!(s & 2)); $("play").classList.toggle("lit", !(s & 1));
+  g.fillStyle = "#c6c6c6"; g.font = "12px sans-serif"; g.fillText(touched && t - touchedAt < 2000 ? touched : nv + " voices", 8, 229);
+  lights();
 }
-WebAssembly.instantiate(WASM, {}).then((r) => { view = r.instance.exports; view.init(); requestAnimationFrame(frame); }, (e) => say("This browser cannot run it: " + e.message));
-// keys: 27, from F3
-const held = new Map(), keyEl = [], WH = [0, 2, 4, 5, 7, 9, 11];
-function on(k) {
-  if (k < 0 || k > 26 || held.has(k)) return;
-  start(); const n = 53 + k + 12 * oct; held.set(k, n); tell("note", n, 1); view && view.light(n, k, 1); keyEl[k].classList.add("on");
-}
-function off(k) {
-  if (!held.has(k)) return;
-  const n = held.get(k); held.delete(k); tell("note", n, 0); view && view.light(n, k, 0); keyEl[k].classList.remove("on");
-}
-for (let k = 0, w = 0; k < 27; k++) {
-  const e = document.createElement("div"), white = WH.includes((53 + k) % 12), u = 100 / 16;
-  e.className = "k" + (white ? "" : " b"); e.dataset.k = k;
-  e.style.cssText = white ? `left:${w * u}%;width:${u}%` : `left:${(w - 0.32) * u}%;width:${u * 0.64}%`;
-  if (white) w++;
-  $("keys").append(e); keyEl.push(e);
-}
-const ptr = {}, hit = (e) => { const k = document.elementFromPoint(e.clientX, e.clientY); return k && k.dataset.k ? +k.dataset.k : -1; };
-$("keys").onpointerdown = (e) => { e.preventDefault(); const k = hit(e); if (k >= 0) { ptr[e.pointerId] = k; on(k); } };
-addEventListener("pointermove", (e) => { const o = ptr[e.pointerId]; if (o === undefined) return; const k = hit(e); if (k >= 0 && k !== o) { off(o); ptr[e.pointerId] = k; on(k); } });
-for (const n of ["pointerup", "pointercancel"]) addEventListener(n, (e) => { if (ptr[e.pointerId] !== undefined) { off(ptr[e.pointerId]); delete ptr[e.pointerId]; } });
-const KM = { KeyA: 7, KeyW: 8, KeyS: 9, KeyE: 10, KeyD: 11, KeyF: 12, KeyT: 13, KeyG: 14, KeyY: 15, KeyH: 16, KeyU: 17, KeyJ: 18, KeyK: 19, KeyO: 20, KeyL: 21, KeyP: 22 };
-let recOn = false;
-const rec = (v) => { if (v === recOn) return; recOn = v; if (v) start(); tell("rec", v ? 1 : 0); };
-addEventListener("keydown", (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.code === "Space") { e.preventDefault(); if (!e.repeat) rec(true); return; } if (e.code in KM && !e.repeat) on(KM[e.code]); });
-addEventListener("keyup", (e) => { if (e.code === "Space") { e.preventDefault(); rec(false); } if (e.code in KM) off(KM[e.code]); });
-addEventListener("blur", () => { for (const k of [...held.keys()]) off(k); rec(false); });
-$("rec").onpointerdown = (e) => { e.preventDefault(); $("rec").setPointerCapture(e.pointerId); rec(true); };
-$("rec").onpointerup = $("rec").onpointercancel = () => rec(false);
-$("play").onclick = (e) => { e.currentTarget.blur(); tell("sleep"); };
-for (const [b, d] of [["od", -1], ["ou", 1]]) $(b).onclick = (e) => { e.currentTarget.blur(); oct = Math.max(-2, Math.min(2, oct + d)); $("od").classList.toggle("lit", oct < 0); $("ou").classList.toggle("lit", oct > 0); };
-// knobs: drag up and down, or the arrow keys
-KN.forEach((n, i) => {
-  const e = document.createElement("div"); e.className = "kb"; e.tabIndex = 0;
-  for (const [a, v] of [["role", "slider"], ["aria-label", n], ["aria-valuemin", 0], ["aria-valuemax", 100]]) e.setAttribute(a, v);
-  e.innerHTML = `<div class="dial"><i></i></div><span>${n}</span>`; $("kn").append(e);
-  let y = 0, v0 = 0;
-  const set = (v, told = true) => { K[i] = Math.round(Math.max(0, Math.min(100, v))); e.querySelector("i").style.transform = `rotate(${-135 + 2.7 * K[i]}deg)`; e.setAttribute("aria-valuenow", K[i]); if (told) { tell("knob", i, K[i]); touched = i; touchedAt = performance.now(); } };
-  e.onpointerdown = (q) => { q.preventDefault(); e.setPointerCapture(q.pointerId); y = q.clientY; v0 = K[i]; };
-  e.onpointermove = (q) => { if (e.hasPointerCapture(q.pointerId)) set(v0 + (y - q.clientY) / 1.3); };
-  e.onkeydown = (q) => { const d = { ArrowUp: 4, ArrowRight: 4, ArrowDown: -4, ArrowLeft: -4 }[q.key]; if (d) { q.preventDefault(); set(K[i] + d); } };
-  set(K[i], false);
-});
+const tall = matchMedia("(orientation: portrait) and (max-width: 700px)"), draw = () => build(tall.matches ? "tall" : "wide");
+draw(); tall.addEventListener("change", draw);
+document.fonts?.load("16px DotGothic16").then(draw, () => {});
+WebAssembly.instantiate(WASM, {}).then((r) => { view = r.instance.exports; view.init(); nv = view.count(); for (const m of early) view[m[0]](...m.slice(1)); requestAnimationFrame(frame); },
+  (e) => say("This browser cannot run it: " + e.message));
 </script></body></html>

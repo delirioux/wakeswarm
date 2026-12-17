@@ -5,6 +5,9 @@
 Instruments. `firmware/bsp` is [felucca-bsp](https://github.com/hugelton/felucca-bsp) 9670b5d (MPL-2.0) and `firmware/engines`
 [Felucca-Engines](https://github.com/hugelton/Felucca-Engines) 9a304aa (MIT), kept here as files.
 
+The FM-1 panel of the browser version (`web/try`) is drawn as in Felucca's, with the DotGothic16 font (SIL OFL 1.1,
+`web/try/fonts/OFL.txt`).
+
 Its own parts are the swarm, its picture and the glue (`firmware/src/ws_*`). The hardware layer, USB, the update and the way
 back, the drawing of text and the build are Felucca's. Overfall FM's credits follow, with parts this firmware does not use
 at the moment.

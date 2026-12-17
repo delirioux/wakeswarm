@@ -19,7 +19,7 @@ its memory of what you played come next: [docs/ROADMAP.md](docs/ROADMAP.md).
 ## Try it
 
 [The browser version](https://delirioux.github.io/wakeswarm/dev/try/) runs the firmware's own sound and picture. Turn your sound
-on and play a chord with the mouse, by touch or with A to P on your keyboard. It shows more pictures a second than the FM-1 does.
+on and play a chord with the mouse, by touch or with Z to / on your keyboard. It shows more pictures a second than the FM-1 does.
 
 ## Install it
 
