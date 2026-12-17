@@ -1,8 +1,8 @@
 # WakeSwarm
 
-![WakeSwarm](assets/logo.png)
+<p align="center"><img src="assets/logo.png" alt="WakeSwarm"></p>
 
-**Pre alpha release, under development**
+<p align="center"><b>Pre alpha release, under development</b></p>
 
 **[Try it in your browser](https://delirioux.github.io/wakeswarm/dev/try/)** ·
 **[Install it on your FM-1](https://delirioux.github.io/wakeswarm/dev/install/)** ·
