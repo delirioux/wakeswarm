@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# WakeSwarm's package for the FM-1: the host tests, then the build. The package is the run's artifact "wakeswarm-firmware".
+# WakeSwarm's package for the FM-1: the host tests, then the build. The package is the run's artifact "wakeswarm-firmware"; a push to
+# dev also puts it on the site (web/ws_make_site.py). Pages: Source "GitHub Actions", dev allowed in the github-pages environment.
 name: Firmware
 on:
   push:
-    branches: [main, dev]
+    branches: [dev]
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,3 +35,23 @@ jobs:
         with:
           name: wakeswarm-firmware
           path: dist/
+      - name: The site
+        run: python3 web/ws_make_site.py build/felucca.fwsc "${GITHUB_SHA::7}" _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  pages:
+    needs: build
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
