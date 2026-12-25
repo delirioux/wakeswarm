@@ -6,7 +6,8 @@
 
 **[Try it in your browser](https://delirioux.github.io/wakeswarm/dev/try/)** ·
 **[Install it on your FM-1](https://delirioux.github.io/wakeswarm/dev/install/)** ·
-[Cheat sheet](docs/CHEATSHEET.md)
+[Cheat sheet](docs/CHEATSHEET.md) ·
+[WakeSwarm button map basic](docs/button-map-basic.png)
 
 Play a chord and wake the swarm. A living synth for the M-VAVE FM-1 that plays along with you.
 
